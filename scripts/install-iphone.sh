@@ -40,10 +40,11 @@ fi
 xcodegen generate
 out=DerivedData/personal-ios
 mkdir -p "$out"
-# Upgrade in place. Never remove an existing app or its preferences.
+# Rebuild this local output to avoid stale seals when Xcode re-thins Assets.car.
+# This only cleans build products. Upgrade the iPhone app in place.
 xcodebuild -project PhotoPick.xcodeproj -scheme PhotoPickiOS -configuration Release \
   -destination "id=$udid" -derivedDataPath "$out" DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic \
-  -allowProvisioningUpdates -allowProvisioningDeviceRegistration build >"$out/build.log" 2>&1 || {
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration clean build >"$out/build.log" 2>&1 || {
     echo "签名或构建失败，请在本机查看 $out/build.log。" >&2
     exit 1
   }
@@ -62,5 +63,17 @@ if not (udid in p["ProvisionedDevices"] and team in p["TeamIdentifier"]
     sys.exit("签名与手机、团队或应用不匹配，或已到期。")
 print("签名到期", expiry.astimezone().isoformat())' "$udid" "$team" "$bundle"
 xcrun devicectl device install app --device "$udid" "$app"
-xcrun devicectl device info apps --device "$udid" --bundle-id "$bundle"
-xcrun devicectl device process launch --device "$udid" "$bundle"
+xcrun devicectl device info apps --device "$udid" --bundle-id "$bundle" -j - | python3 -c '
+import json, plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    expected = plistlib.load(f)
+apps = json.load(sys.stdin)["result"]["apps"]
+if not any(a.get("bundleIdentifier") == expected["CFBundleIdentifier"]
+           and a.get("version") == expected["CFBundleShortVersionString"]
+           and a.get("bundleVersion") == expected["CFBundleVersion"] for a in apps):
+    sys.exit("手机未返回预期版本，安装未确认。")
+print("iPhone 已安装 PhotoPick", expected["CFBundleShortVersionString"], "构建", expected["CFBundleVersion"])' "$app/Info.plist"
+if ! xcrun devicectl device process launch --device "$udid" "$bundle"; then
+  echo '已安装，启动未确认。请解锁手机，若系统提示未信任开发者，请在手机上核对并信任自己的账户后打开。' >&2
+  exit 1
+fi
