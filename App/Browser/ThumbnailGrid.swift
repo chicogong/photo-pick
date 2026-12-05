@@ -52,18 +52,11 @@ import Photos
 
     private func tile(_ asset: PHAsset, at index: Int) -> some View {
         let marked = model.isMarked(asset)
-        return Button {
+        return ThumbnailTile(asset: asset, index: index, selected: model.current?.localIdentifier == asset.localIdentifier,
+                             marked: marked) {
             if model.jump(to: asset, in: source) { close() }
             else { model.error = "此项目或相簿已变化，请重新选择。" }
-        } label: {
-            ThumbnailTile(asset: asset, selected: model.current?.localIdentifier == asset.localIdentifier,
-                          marked: marked)
-                .id(asset.localIdentifier)
-        }
-        .buttonStyle(.plain).disabled(marked)
-        .accessibilityIdentifier("tile-\(index)")
-        .accessibilityLabel("第 \(index + 1) 项" + (marked ? "，已标记" : ""))
-        .help(marked ? "已标记，可在待删除相簿复核" : "从第 \(index + 1) 项开始")
+        }.id(asset.localIdentifier)
     }
 
     private var pager: some View {
@@ -105,17 +98,28 @@ import Photos
 
 @MainActor private struct ThumbnailTile: View {
     let asset: PHAsset
+    let index: Int
     let selected: Bool
     let marked: Bool
-    @State private var image: PlatformImage?
-    @State private var cloud = false
-    @State private var request: PHImageRequestID?
-    @State private var ticket: UUID?
+    let select: () -> Void
+    @StateObject private var preview = ThumbnailPreview()
 
     var body: some View {
+        Button(action: select) { artwork }
+            .buttonStyle(.plain).disabled(marked)
+            .accessibilityIdentifier("tile-\(index)")
+            .accessibilityLabel("第 \(index + 1) 项" + (marked ? "，已标记" : ""))
+            .accessibilityValue(preview.image != nil ? "预览就绪" : (preview.cloud ? "云端" : "无预览"))
+            .help(marked ? "已标记，可在待删除相簿复核" : "从第 \(index + 1) 项开始")
+            .onAppear { preview.load(asset) }
+            .onDisappear { preview.cancel() }
+            .onChange(of: asset.modificationDate) { _, _ in preview.cancel(); preview.load(asset) }
+    }
+
+    private var artwork: some View {
         Color.secondary.opacity(0.12).aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image {
+                if let image = preview.image {
                     #if os(macOS)
                     Image(nsImage: image).resizable().scaledToFill()
                     #else
@@ -123,7 +127,7 @@ import Photos
                     #endif
                 } else {
                     VStack {
-                        Image(systemName: cloud ? "icloud" : "photo")
+                        Image(systemName: preview.cloud ? "icloud" : "photo")
                         if let date = asset.creationDate {
                             Text(date.formatted(date: .numeric, time: .omitted)).font(.caption2)
                         }
@@ -145,35 +149,5 @@ import Photos
                 }
             }
             .contentShape(Rectangle())
-            .onAppear(perform: load)
-            .onDisappear(perform: cancel)
-            .onChange(of: asset.modificationDate) { _, _ in cancel(); load() }
-    }
-
-    private func load() {
-        guard ticket == nil else { return }
-        let token = UUID()
-        ticket = token
-        let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = false
-        options.resizeMode = .fast
-        options.deliveryMode = .fastFormat
-        request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 256, height: 256),
-            contentMode: .aspectFill, options: options) { result, info in
-            let remote = info?[PHImageResultIsInCloudKey] as? Bool == true
-            Task { @MainActor in
-                guard token == ticket else { return }
-                image = result
-                cloud = remote
-            }
-        }
-    }
-
-    private func cancel() {
-        ticket = nil
-        if let request { PHImageManager.default().cancelImageRequest(request) }
-        request = nil
-        image = nil
-        cloud = false
     }
 }

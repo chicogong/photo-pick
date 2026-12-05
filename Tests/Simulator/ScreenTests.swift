@@ -54,9 +54,12 @@ import XCTest
         let position = app.staticTexts["position"]
         let first = position.label
         ready("grid").tap()
-        _ = ready("tile-2")
+        for i in [0, 2, 5] {
+            expect(ready("tile-\(i)"), NSPredicate(format: "value == '预览就绪'"))
+        }
         capture("grid")
         ready("下一组").tap()
+        expect(ready("tile-181"), NSPredicate(format: "value == '预览就绪'"))
         ready("tile-181").tap()
         _ = ready("mark")
         XCTAssertTrue(position.label.hasPrefix("182 /"))
