@@ -1,7 +1,7 @@
 import SwiftUI
 import Photos
 
-let accent = Color(red: 0.17, green: 0.46, blue: 0.41)
+let accent = Color(red: 0.015, green: 0.47, blue: 0.50)
 
 @main @MainActor struct PhotoPickApp: App {
     @StateObject private var model = LibraryModel()

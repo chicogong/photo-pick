@@ -15,6 +15,8 @@ build=(xcodebuild -project PhotoPick.xcodeproj -scheme PhotoPickiOS -destination
        -derivedDataPath DerivedData/ios -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO)
 "${build[@]}" build-for-testing
 xcrun simctl bootstatus "$udid" -b
-xcrun simctl addmedia "$udid" App/Assets.xcassets/AppIcon.appiconset/iOS.png App/Assets.xcassets/Brand.imageset/Brand.png Fixtures/sunset.mp4
+xcrun simctl addmedia "$udid" App/Assets.xcassets/AppIcon.appiconset/iOS.png App/Assets.xcassets/Brand.imageset/Brand.png Tests/Fixtures/sunset.mp4
+swift Tests/Fixtures/landscapes.swift "$fixture"
+xcrun simctl addmedia "$udid" "$fixture"/*.jpg
 TEST_RUNNER_PHOTOPICK_DISPOSABLE=YES "${build[@]}" test-without-building -resultBundlePath "$fixture/Review.xcresult" | tee "$fixture/run.log"
 grep -E 'testScreeningOnFreshSimulator.*passed' "$fixture/run.log"

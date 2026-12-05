@@ -27,7 +27,7 @@
 
 ## 验证边界
 
-[GitHub Actions](https://github.com/chicogong/photo-pick/actions)运行 Swift 核心测试、安全扫描、Xcode 双端编译和隔离模拟器测试。模拟器只使用预置样片、应用图标和3 秒合成动画（H.264 + AAC，见 Fixtures/sunset.mp4），未连接用户的 iCloud。CI 不包含签名凭据、原始私人照片或图库路径。
+[GitHub Actions](https://github.com/chicogong/photo-pick/actions)运行 Swift 核心测试、安全扫描、Xcode 双端编译和隔离模拟器测试。模拟器只使用预置样片、应用图标和3 秒合成动画（H.264 + AAC，见 Tests/Fixtures/sunset.mp4），未连接用户的 iCloud。CI 不包含签名凭据、原始私人照片或图库路径。
 
 本机仅安装 Command Line Tools，默认 SDK 缺少 SwiftUI 宏，SwiftPM 清单链接失败。使用自带的 macOS 26.5 SDK 单独编译、临时签名并启动 Mac 应用，未授予个人图库访问权限。完整 Xcode 构建与核心测试以 CI 结果为准。
 

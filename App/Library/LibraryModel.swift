@@ -1,16 +1,9 @@
 import SwiftUI
 import Photos
 
-struct AlbumNode: Identifiable {
-    let id: String
-    let title: String
-    var collection: PHAssetCollection?
-    var children: [AlbumNode]?
-}
-
 @MainActor final class LibraryModel: NSObject, ObservableObject, PHPhotoLibraryChangeObserver {
     @Published private(set) var authorized = false
-    @Published private(set) var nodes: [AlbumNode] = []
+    @Published private(set) var catalog = AlbumCatalog()
     @Published private(set) var candidates: [PHAssetCollection] = []
     @Published private(set) var pending: PHAssetCollection?
     @Published private(set) var selected: AlbumNode?
@@ -18,9 +11,10 @@ struct AlbumNode: Identifiable {
     @Published private(set) var current: PHAsset?
     @Published private(set) var position = 0
     @Published private(set) var finished = false
+    @Published private(set) var showsGrid = false
     @Published var protectFavorites = true
     @Published var error: String?
-    @Published private var assets: PHFetchResult<PHAsset>?
+    @Published private(set) var assets: PHFetchResult<PHAsset>?
     @Published private var members: PHFetchResult<PHAsset>?
     @Published private var last: Decision?
     private struct Decision {
@@ -43,7 +37,7 @@ struct AlbumNode: Identifiable {
     var hasUndo: Bool { last != nil }
     var canOperate: Bool { authorized && pending != nil && !busy && error == nil }
     var canChangeMembership: Bool {
-        canOperate && media.visible && media.ready && current != nil &&
+        canOperate && !showsGrid && media.visible && media.ready && current != nil &&
         (isPendingView || !(protectFavorites && current?.isFavorite == true))
     }
 
@@ -59,7 +53,7 @@ struct AlbumNode: Identifiable {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
             if authorized {
                 resetBinding()
-                nodes = []
+                catalog = AlbumCatalog()
                 candidates = []
                 authorized = false
             }
@@ -93,36 +87,15 @@ struct AlbumNode: Identifiable {
         return album
     }
 
-    private func tree(_ result: PHFetchResult<PHCollection>) -> [AlbumNode] {
-        (0..<result.count).compactMap { i in
-            let item = result.object(at: i)
-            if let folder = item as? PHCollectionList {
-                return AlbumNode(id: item.localIdentifier, title: item.localizedTitle ?? "文件夹",
-                                 children: tree(PHCollection.fetchCollections(in: folder, options: nil)))
-            }
-            guard let album = item as? PHAssetCollection, album.assetCollectionSubtype == .albumRegular,
-                  album.localizedTitle != PendingAlbumPolicy.title else { return nil }
-            return AlbumNode(id: item.localIdentifier, title: item.localizedTitle ?? "相簿", collection: album)
-        }
-    }
-
     func refreshAlbums() {
         candidates = matchingAlbums()
-        nodes = [AlbumNode(id: "all", title: "全部照片"), AlbumNode(id: "videos", title: "视频"),
-                 AlbumNode(id: "screenshots", title: "截图")] + tree(PHCollectionList.fetchTopLevelUserCollections(with: nil))
-    }
-
-    private func find(_ id: String, in nodes: [AlbumNode]) -> AlbumNode? {
-        for node in nodes {
-            if node.id == id { return node }
-            if let children = node.children, let match = find(id, in: children) { return match }
-        }
-        return nil
+        catalog = AlbumCatalog.load()
     }
 
     private func resetBinding() {
         scan?.cancel()
         media.clear()
+        showsGrid = false
         pending = nil
         selected = nil
         members = nil
@@ -146,7 +119,7 @@ struct AlbumNode: Identifiable {
         defaults.set(album.localIdentifier, forKey: "pendingAlbumID")
         let saved = defaults.string(forKey: "lastSource") ?? "all"
         if saved == album.localIdentifier { openPending() }
-        else { select(find(saved, in: nodes) ?? nodes[0]) }
+        else { select(catalog.find(saved) ?? .all) }
     }
 
     func createPending() async {
@@ -170,26 +143,50 @@ struct AlbumNode: Identifiable {
         }
     }
 
-    private func fetch(_ node: AlbumNode) -> PHFetchResult<PHAsset> {
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        if node.id == "videos" { options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue) }
-        if node.id == "screenshots" { options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", Int(PHAssetMediaSubtype.photoScreenshot.rawValue)) }
-        if let album = node.collection { return PHAsset.fetchAssets(in: album, options: options) }
-        return PHAsset.fetchAssets(with: options)
-    }
-
     func select(_ node: AlbumNode) {
         guard canOperate, node.children == nil, selected?.id != node.id else { return }
         last = nil
         selected = node
-        assets = fetch(node)
+        assets = node.fetchAssets()
         defaults.set(node.id, forKey: "lastSource")
         seek(savedStart())
     }
 
     func openPending() {
         if let pending { select(AlbumNode(id: pending.localIdentifier, title: "待删除", collection: pending)) }
+    }
+
+    func openGrid() {
+        guard canOperate, total > 0 else { return }
+        showsGrid = true
+        media.setVisible(false)
+        media.clear()
+    }
+
+    func closeGrid() {
+        showsGrid = false
+        if let current, let assets, position > 0, position <= total {
+            media.load(current)
+            media.warm(assets, around: position - 1)
+        }
+    }
+
+    func isMarked(_ asset: PHAsset) -> Bool {
+        !isPendingView && members?.contains(asset) == true
+    }
+
+    // Resolve the tapped identity in the current snapshot instead of trusting a grid index.
+    func jump(to asset: PHAsset, in source: String) -> Bool {
+        guard canOperate, showsGrid, selected?.id == source, let assets,
+              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+              !isMarked(asset), asset.mediaType == .image || asset.mediaType == .video else { return false }
+        let index = assets.index(of: asset)
+        guard index != NSNotFound, assets.object(at: index).localIdentifier == asset.localIdentifier else { return false }
+        if current?.localIdentifier != asset.localIdentifier {
+            last = nil
+            seek(index)
+        }
+        return true
     }
 
     private func savedStart() -> Int {
@@ -228,8 +225,10 @@ struct AlbumNode: Identifiable {
             current = asset
             gate.show(asset.localIdentifier)
             save(asset, index: index, completed: false)
-            media.load(asset)
-            media.warm(assets, around: index)
+            if !showsGrid {
+                media.load(asset)
+                media.warm(assets, around: index)
+            }
         } else if (step == 1 && upper < total) || (step == -1 && lower > 0) {
             if step == 1 { current = nil; finished = false; media.clear() }
             scan = Task { [weak self] in
@@ -249,7 +248,7 @@ struct AlbumNode: Identifiable {
     func restart() { if canOperate { last = nil; seek(0) } }
 
     func perform(_ action: ReviewAction, token: UUID) {
-        guard canOperate, media.visible, token == media.generation else { return }
+        guard canOperate, !showsGrid, media.visible, token == media.generation else { return }
         switch action {
         case .mark:
             guard !isPendingView, canChangeMembership, let current else { return }
@@ -322,7 +321,7 @@ struct AlbumNode: Identifiable {
                 members = verified
                 last = adding ? Decision(asset: fresh, addedTo: albumID) : nil
                 if isPendingView, let selected {
-                    assets = fetch(selected)
+                    assets = selected.fetchAssets()
                     seek(max(0, min(position - 1, total - 1)))
                 } else if let assets {
                     let anchor = assets.index(of: fresh)
@@ -339,16 +338,15 @@ struct AlbumNode: Identifiable {
     private func apply(_ change: PHChange) {
         refreshAccess()
         guard authorized, let pending else { return }
+        let changed = assets.flatMap { change.changeDetails(for: $0) }
+        guard changed != nil || change.changeDetails(for: pending) != nil ||
+                members.flatMap({ change.changeDetails(for: $0) }) != nil ||
+                selected?.collection.flatMap({ change.changeDetails(for: $0) }) != nil else { return }
         if busy { needsRefresh = true; return }
-        if change.changeDetails(for: pending) != nil ||
-            members.flatMap({ change.changeDetails(for: $0) }) != nil ||
-            assets.flatMap({ change.changeDetails(for: $0) }) != nil ||
-            selected?.collection.flatMap({ change.changeDetails(for: $0) }) != nil {
-            reconcile()
-        }
+        reconcile(source: changed?.fetchResultAfterChanges ?? assets)
     }
 
-    private func reconcile() {
+    private func reconcile(source updated: PHFetchResult<PHAsset>? = nil) {
         guard let pending, let selected else { return }
         guard let album = destination(pending.localIdentifier) else { invalidDestination(); return }
         self.pending = album
@@ -365,7 +363,7 @@ struct AlbumNode: Identifiable {
             error = "原相簿已不可用，请重新选择。"
             return
         }
-        let result = fetch(selected)
+        let result = updated ?? selected.fetchAssets()
         assets = result
         guard let current else { seek(savedStart()); return }
         let index = result.index(of: current)

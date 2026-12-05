@@ -53,6 +53,21 @@ import XCTest
         capture("browser")
         let position = app.staticTexts["position"]
         let first = position.label
+        ready("grid").tap()
+        _ = ready("tile-2")
+        capture("grid")
+        ready("下一组").tap()
+        ready("tile-181").tap()
+        _ = ready("mark")
+        XCTAssertTrue(position.label.hasPrefix("182 /"))
+        count(0)
+        ready("grid").tap()
+        _ = ready("tile-181")
+        ready("close-grid").tap()
+        XCTAssertTrue(position.label.hasPrefix("182 /"))
+        ready("restart").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
         swipe(0, -160)
         count(1)
         _ = ready("undo")
@@ -76,6 +91,8 @@ import XCTest
         XCTAssertEqual(position.label, second)
 
         app.navigationBars.buttons.firstMatch.tap()
+        _ = ready("screenshots")
+        capture("sidebar")
         ready("videos").tap()
         _ = ready("mark") // requires a real first video frame
         let videos = Int(position.label.components(separatedBy: " / ").last ?? "") ?? 0
@@ -111,6 +128,10 @@ import XCTest
         count(1)
         ready("mark").tap()
         count(2)
+        ready("grid").tap()
+        XCTAssertTrue(app.buttons["tile-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tile-0"].isEnabled)
+        ready("close-grid").tap()
         app.navigationBars.buttons.firstMatch.tap()
         ready("pending").tap()
         _ = ready("mark")

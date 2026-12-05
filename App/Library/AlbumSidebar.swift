@@ -15,9 +15,9 @@ import Photos
     }
 
     private var library: [AlbumNode] {
-        var nodes = Array(model.nodes.prefix(3))
+        var nodes: [AlbumNode] = [.all]
         if let album = model.pending {
-            nodes.append(AlbumNode(id: album.localIdentifier, title: "待删除", collection: album))
+            nodes.append(AlbumNode(id: album.localIdentifier, title: "待删除", icon: "tray", collection: album))
         }
         return nodes
     }
@@ -28,11 +28,14 @@ import Photos
                 Section("图库") {
                     ForEach(library) { node in row(Row(node: node, title: node.title)) }
                 }
+                Section("系统分类") {
+                    ForEach(model.catalog.types) { node in row(Row(node: node, title: node.title)) }
+                }
                 Section("我的相簿") {
-                    ForEach(rows(Array(model.nodes.dropFirst(3)))) { row($0) }
+                    ForEach(rows(model.catalog.folders)) { row($0) }
                 }
             } else {
-                ForEach(rows(library + model.nodes.dropFirst(3))) { row($0) }
+                ForEach(rows(library + model.catalog.types + model.catalog.folders)) { row($0) }
             }
         }
         #if os(macOS)
@@ -44,7 +47,7 @@ import Photos
             Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }
         }
         .onChange(of: model.selected?.id, initial: true) { _, id in
-            if let id, let path = ancestors(of: id, in: model.nodes) { expanded.formUnion(path) }
+            if let id, let path = ancestors(of: id, in: model.catalog.folders) { expanded.formUnion(path) }
         }
     }
 
@@ -54,8 +57,6 @@ import Photos
         let open = expanded.contains(entry.id)
         let pending = model.pending?.localIdentifier == entry.id
         let selected = model.selected?.id == entry.id
-        let symbols = ["all": "photo.stack", "videos": "video", "screenshots": "viewfinder"]
-        let icon = folder ? "folder" : (pending ? "tray" : symbols[entry.id] ?? "rectangle.stack")
         return Button {
             if folder {
                 if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
@@ -72,7 +73,7 @@ import Photos
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .font(.caption.bold()).foregroundStyle(.secondary).frame(width: 12)
                 }
-                Image(systemName: icon).foregroundStyle(accent).frame(width: 20)
+                Image(systemName: entry.node.icon).foregroundStyle(accent).frame(width: 20)
                 Text(entry.title).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if let value = progress(entry.id, pending: pending) {
@@ -114,7 +115,7 @@ import Photos
                 if !search.isEmpty || expanded.contains(node.id) {
                     result += rows(children, depth: depth + 1, path: fullTitle + " / ")
                 }
-            } else if !search.isEmpty && fullTitle.localizedCaseInsensitiveContains(search) {
+            } else if !search.isEmpty && (fullTitle.localizedCaseInsensitiveContains(search) || (node.id == "screenshots" && search == "截图")) {
                 result.append(Row(node: node, title: fullTitle))
             }
         }

@@ -10,8 +10,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'PhotoPick 读取照片和视频，仅在「PhotoPick · 待删除」相簿中添加或移出标记，不会删除原件。'
     INFOPLIST_KEY_CFBundleDisplayName: PhotoPick
-    CURRENT_PROJECT_VERSION: 2
-    MARKETING_VERSION: '0.2.0'
+    CURRENT_PROJECT_VERSION: 3
+    MARKETING_VERSION: '0.3.0'
     CODE_SIGN_STYLE: Automatic
   configs:
     Debug:
@@ -26,7 +26,7 @@ targets:
         PRODUCT_NAME: PhotoPick
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.chicogong.photopick.mac
-        CODE_SIGN_ENTITLEMENTS: App/Mac.entitlements
+        CODE_SIGN_ENTITLEMENTS: App/Platform/Mac.entitlements
   PhotoPickiOS:
     type: application
     platform: iOS
@@ -37,11 +37,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.chicogong.photopick.ios
         TARGETED_DEVICE_FAMILY: '1,2'
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
   SimulatorTests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [SimulatorTests]
+    sources: [Tests/Simulator]
     dependencies:
       - target: PhotoPickiOS
     settings:

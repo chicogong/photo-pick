@@ -12,7 +12,10 @@ import Photos
     var body: some View {
         let token = media.generation
         VStack(spacing: 0) {
-            if model.selected != nil {
+            if model.showsGrid, let assets = model.assets, let source = model.selected {
+                ThumbnailGrid(model: model, assets: assets, source: source.id, close: model.closeGrid)
+                    .id(source.id)
+            } else if model.selected != nil {
                 header
                 stage(token)
                 controls(token).id(token)
@@ -23,14 +26,26 @@ import Photos
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .onChange(of: token) { _, _ in zoom = 1; initialZoom = 1 }
-        .onAppear { shown = true; media.setVisible(phase == .active) }
+        .onAppear { shown = true; syncVisibility() }
         .onDisappear { shown = false; media.setVisible(false) }
-        .onChange(of: phase) { _, phase in media.setVisible(shown && phase == .active) }
+        .onChange(of: phase) { _, _ in syncVisibility() }
+        .onChange(of: model.showsGrid) { _, _ in syncVisibility() }
+    }
+
+    private func syncVisibility() {
+        media.setVisible(shown && !model.showsGrid && phase == .active)
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Text("\(model.position) / \(model.total)").monospacedDigit().fontWeight(.semibold).accessibilityIdentifier("position")
+        HStack(spacing: 6) {
+            Button {
+                model.openGrid()
+            } label: {
+                Label("缩略图", systemImage: "square.grid.3x3")
+                    .labelStyle(.iconOnly).frame(width: 40, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!model.canOperate || model.total == 0)
+                .help("从缩略图选择起点").accessibilityIdentifier("grid")
+            Text("\(model.position) / \(model.total)").monospacedDigit().fontWeight(.semibold).layoutPriority(1).minimumScaleFactor(0.72).accessibilityIdentifier("position")
             if model.position > 1 && !model.finished {
                 Button { model.restart() } label: {
                     Label("从头浏览", systemImage: "backward.end")
@@ -40,7 +55,11 @@ import Photos
                 .accessibilityIdentifier("restart")
             }
             if let date = model.current?.creationDate {
-                Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    Text(date.formatted(date: .abbreviated, time: .omitted)).fixedSize()
+                    Text(date.formatted(.dateTime.month().day())).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }.foregroundStyle(.secondary).layoutPriority(-1)
             }
             if model.current?.isFavorite == true {
                 Image(systemName: "heart.fill").foregroundStyle(.pink).accessibilityLabel("收藏")

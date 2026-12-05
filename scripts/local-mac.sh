@@ -13,7 +13,7 @@ content="$app/Contents"
 icons=DerivedData/local/PhotoPick.iconset
 mkdir -p "$content/MacOS" "$content/Resources" "$icons"
 swiftc -swift-version 5 -O -sdk "$sdk" -target "$(uname -m)-apple-macosx14.0" \
-  App/*.swift Sources/PhotoPickCore/*.swift -o "$content/MacOS/PhotoPick"
+  App/*.swift App/*/*.swift Sources/PhotoPickCore/*.swift -o "$content/MacOS/PhotoPick"
 cp App/Assets.xcassets/AppIcon.appiconset/icon_*.png "$icons/"
 iconutil -c icns "$icons" -o "$content/Resources/PhotoPick.icns"
 cp App/Assets.xcassets/Brand.imageset/Brand.png "$content/Resources/"
@@ -30,6 +30,6 @@ ruby -ryaml -rjson -e '
     NSHighResolutionCapable: true, LSMinimumSystemVersion: config["options"]["deploymentTarget"]["macOS"]
   })
 ' | plutil -convert xml1 -o "$content/Info.plist" -
-codesign --force --sign - --entitlements App/Mac.entitlements "$app"
+codesign --force --sign - --entitlements App/Platform/Mac.entitlements "$app"
 codesign --verify --strict "$app"
 printf '%s/%s\n' "$PWD" "$app"
