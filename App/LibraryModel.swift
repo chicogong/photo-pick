@@ -1,270 +1,374 @@
 import SwiftUI
 import Photos
-import AVFoundation
-#if os(macOS)
-import AppKit
-typealias PlatformImage = NSImage
-#else
-import UIKit
-typealias PlatformImage = UIImage
-#endif
 
 struct AlbumNode: Identifiable {
     let id: String
     let title: String
-    let collection: PHAssetCollection?
-    let children: [AlbumNode]?
+    var collection: PHAssetCollection?
+    var children: [AlbumNode]?
 }
 
 @MainActor final class LibraryModel: NSObject, ObservableObject, PHPhotoLibraryChangeObserver {
-    @Published var authorized = false
-    @Published var nodes: [AlbumNode] = []
-    @Published var candidates: [PHAssetCollection] = []
-    @Published var pending: PHAssetCollection?
-    @Published var pendingCount = 0
-    @Published var selected: AlbumNode?
-    @Published var image: PlatformImage?
-    @Published var videoReady = false
-    @Published var error: String?
-    @Published var busy = false
-    @Published var canMark = false
-    @Published var current: PHAsset?
-    @Published var position = 0
-    @Published var total = 0
-    @Published var finished = false
-    @Published var loading = false
-    @Published var muted = false
+    @Published private(set) var authorized = false
+    @Published private(set) var nodes: [AlbumNode] = []
+    @Published private(set) var candidates: [PHAssetCollection] = []
+    @Published private(set) var pending: PHAssetCollection?
+    @Published private(set) var selected: AlbumNode?
+    @Published private(set) var busy = false
+    @Published private(set) var current: PHAsset?
+    @Published private(set) var position = 0
+    @Published private(set) var finished = false
     @Published var protectFavorites = true
-    let player = AVPlayer()
-    private let library = PHPhotoLibrary.shared()
-    private let cache = PHCachingImageManager()
-    private let target = CGSize(width: 1600, height: 1600)
-    private let imageOptions: PHImageRequestOptions = {
-        let o = PHImageRequestOptions(); o.isNetworkAccessAllowed = true; o.deliveryMode = .opportunistic; o.resizeMode = .fast; return o
-    }()
-    private var assets: PHFetchResult<PHAsset>?
-    private var pendingAssets: PHFetchResult<PHAsset>?
-    private var pendingIDs = Set<String>()
-    private var cached: [PHAsset] = []
-    private var gate = ReviewGate()
-    private var imageRequest: PHImageRequestID?
-    private var videoRequest: PHImageRequestID?
-    private var generation = UUID()
-    private var playbackObserver: NSObjectProtocol?
-    private var statusObserver: NSKeyValueObservation?
-    private var observed = false
-    private var undoID: String?
-    private var undoAlbumID: String?
-    private var index = 0
-    private var imageLoaded = false
-    private var active = true
-    var isPendingView: Bool { selected?.id == pending?.localIdentifier }
-    var hasUndo: Bool { undoID != nil }
-    var canOperate: Bool { authorized && pending != nil && !busy }
-    private let defaults = UserDefaults.standard
+    @Published var error: String?
+    @Published private var assets: PHFetchResult<PHAsset>?
+    @Published private var members: PHFetchResult<PHAsset>?
+    @Published private var last: Decision?
+    private struct Decision {
+        let asset: PHAsset
+        let addedTo: String?
+    }
 
-    func start() async {
+    let media = MediaController()
+    private let library = PHPhotoLibrary.shared()
+    private let defaults = UserDefaults.standard
+    private var observing = false
+    private var scan: Task<Void, Never>?
+    private var gate = ReviewGate()
+    private var needsRefresh = false
+
+    var total: Int { assets?.count ?? 0 }
+    var pendingCount: Int { members?.count ?? 0 }
+    var isPendingView: Bool { pending != nil && selected?.id == pending?.localIdentifier }
+    var hasUndo: Bool { last != nil }
+    var canOperate: Bool { authorized && pending != nil && !busy && error == nil }
+    var canChangeMembership: Bool {
+        canOperate && media.visible && media.ready && current != nil &&
+        (isPendingView || !(protectFavorites && current?.isFavorite == true))
+    }
+
+    func authorize() async {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        authorized = status == .authorized
-        guard authorized else { error = "需要完整照片访问权限。请在系统设置中授权；有限访问无法可靠整理全部相簿。"; return }
-        if !observed { library.register(self); observed = true }
-        refreshAlbums()
-        if let id = defaults.string(forKey: "pendingAlbumID"), let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject, album.canPerform(.addContent), album.canPerform(.removeContent) {
-            bind(album)
-        } else { pending = nil; candidates = allOrdinaryAlbums().filter { $0.localizedTitle == "待删除" || $0.localizedTitle == "PhotoPick · 待删除" } }
-    }
-    private func allOrdinaryAlbums() -> [PHAssetCollection] {
-        let result = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
-        var values: [PHAssetCollection] = []
-        result.enumerateObjects { item, _, _ in if item.canPerform(.addContent) && item.canPerform(.removeContent) { values.append(item) } }
-        return values
-    }
-    private func tree(_ result: PHFetchResult<PHCollection>) -> [AlbumNode] {
-        var values: [AlbumNode] = []
-        result.enumerateObjects { item, _, _ in
-            if let folder = item as? PHCollectionList {
-                values.append(AlbumNode(id: folder.localIdentifier, title: folder.localizedTitle ?? "文件夹", collection: nil, children: self.tree(PHCollection.fetchCollections(in: folder, options: nil))))
-            } else if let album = item as? PHAssetCollection, album.assetCollectionSubtype == .albumRegular {
-                values.append(AlbumNode(id: album.localIdentifier, title: album.localizedTitle ?? "相簿", collection: album, children: nil))
-            }
+        if status != .authorized {
+            error = "请在系统设置的「隐私与安全性 → 照片」中允许完全访问。有限访问时无法核实全部相簿，筛选已暂停。"
         }
-        return values
+        refreshAccess()
     }
-    private func refreshAlbums() {
-        nodes = [AlbumNode(id: "all", title: "全部照片", collection: nil, children: nil), AlbumNode(id: "videos", title: "视频", collection: nil, children: nil), AlbumNode(id: "screenshots", title: "截图", collection: nil, children: nil)] + tree(PHCollectionList.fetchTopLevelUserCollections(with: nil))
+
+    func refreshAccess() {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            if authorized {
+                resetBinding()
+                nodes = []
+                candidates = []
+                authorized = false
+            }
+            return
+        }
+        if authorized, pending != nil { return }
+        authorized = true
+        if !observing { library.register(self); observing = true }
+        refreshAlbums()
+        if !busy, let id = defaults.string(forKey: "pendingAlbumID"), let album = destination(id) {
+            bind(album)
+        }
     }
-    func bind(_ album: PHAssetCollection) {
-        guard album.assetCollectionType == .album, album.assetCollectionSubtype == .albumRegular, album.canPerform(.addContent), album.canPerform(.removeContent) else { error = "只能绑定可编辑的普通相簿。"; return }
-        pending = album; defaults.set(album.localIdentifier, forKey: "pendingAlbumID"); candidates = []; refreshPending()
-        if selected == nil && !busy { select(nodes[0]) }
+
+    private func matchingAlbums() -> [PHAssetCollection] {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "title == %@", PendingAlbumPolicy.title)
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options)
+        return (0..<albums.count).map { albums.object(at: $0) }
     }
+
+    // Re-fetch by exact name AND verify the locally bound identifier before every write.
+    private func destination(_ id: String) -> PHAssetCollection? {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
+        let matches = matchingAlbums()
+        guard matches.count == 1, let album = matches.first,
+              PendingAlbumPolicy.accepts(title: album.localizedTitle,
+                  regular: album.assetCollectionType == .album && album.assetCollectionSubtype == .albumRegular,
+                  editable: album.canPerform(.addContent) && album.canPerform(.removeContent),
+                  id: album.localIdentifier, boundID: id) else { return nil }
+        return album
+    }
+
+    private func tree(_ result: PHFetchResult<PHCollection>) -> [AlbumNode] {
+        (0..<result.count).compactMap { i in
+            let item = result.object(at: i)
+            if let folder = item as? PHCollectionList {
+                return AlbumNode(id: item.localIdentifier, title: item.localizedTitle ?? "文件夹",
+                                 children: tree(PHCollection.fetchCollections(in: folder, options: nil)))
+            }
+            guard let album = item as? PHAssetCollection, album.assetCollectionSubtype == .albumRegular,
+                  album.localizedTitle != PendingAlbumPolicy.title else { return nil }
+            return AlbumNode(id: item.localIdentifier, title: item.localizedTitle ?? "相簿", collection: album)
+        }
+    }
+
+    func refreshAlbums() {
+        candidates = matchingAlbums()
+        nodes = [AlbumNode(id: "all", title: "全部照片"), AlbumNode(id: "videos", title: "视频"),
+                 AlbumNode(id: "screenshots", title: "截图")] + tree(PHCollectionList.fetchTopLevelUserCollections(with: nil))
+    }
+
+    private func find(_ id: String, in nodes: [AlbumNode]) -> AlbumNode? {
+        for node in nodes {
+            if node.id == id { return node }
+            if let children = node.children, let match = find(id, in: children) { return match }
+        }
+        return nil
+    }
+
+    private func resetBinding() {
+        scan?.cancel()
+        media.clear()
+        pending = nil
+        selected = nil
+        members = nil
+        assets = nil
+        current = nil
+        last = nil
+        gate = ReviewGate()
+    }
+
+    private func invalidDestination() {
+        resetBinding()
+        defaults.removeObject(forKey: "pendingAlbumID")
+        refreshAccess()
+        error = "待删除相簿已变化、重名或不可编辑。请在「照片」中核对后重新绑定。"
+    }
+
+    func bind(_ candidate: PHAssetCollection) {
+        guard !busy, let album = destination(candidate.localIdentifier) else { invalidDestination(); return }
+        pending = album
+        members = PHAsset.fetchAssets(in: album, options: nil)
+        defaults.set(album.localIdentifier, forKey: "pendingAlbumID")
+        let saved = defaults.string(forKey: "lastSource") ?? "all"
+        select(find(saved, in: nodes) ?? nodes[0])
+    }
+
     func createPending() async {
-        guard authorized, pending == nil, !busy else { return }; busy = true; defer { busy = false }
+        guard !busy, pending == nil, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        candidates = matchingAlbums()
+        guard candidates.isEmpty else { return }
+        busy = true
         var id: String?
         do {
-            try await library.performChanges { id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "PhotoPick · 待删除").placeholderForCreatedAssetCollection.localIdentifier }
-            guard let id, let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else { error = "创建后无法读取相簿，请重新授权并选择。"; return }
+            try await library.performChanges {
+                id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: PendingAlbumPolicy.title)
+                    .placeholderForCreatedAssetCollection.localIdentifier
+            }
+            busy = false
+            guard let id, let album = destination(id) else { invalidDestination(); return }
+            refreshAlbums()
             bind(album)
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            busy = false
+            self.error = error.localizedDescription
+        }
     }
-    private func refreshPending() {
-        guard let pending else { pendingIDs = []; pendingAssets = nil; pendingCount = 0; return }
-        let result = PHAsset.fetchAssets(in: pending, options: nil)
-        var ids = Set<String>(); result.enumerateObjects { item, _, _ in ids.insert(item.localIdentifier) }
-        pendingAssets = result; pendingIDs = ids; pendingCount = result.count
+
+    private func fetch(_ node: AlbumNode) -> PHFetchResult<PHAsset> {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        if node.id == "videos" { options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue) }
+        if node.id == "screenshots" { options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", Int(PHAssetMediaSubtype.photoScreenshot.rawValue)) }
+        if let album = node.collection { return PHAsset.fetchAssets(in: album, options: options) }
+        return PHAsset.fetchAssets(with: options)
     }
-    private func options(_ node: AlbumNode) -> PHFetchOptions {
-        let o = PHFetchOptions(); o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        if node.id == "videos" { o.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue) }
-        if node.id == "screenshots" { o.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", Int(PHAssetMediaSubtype.photoScreenshot.rawValue)) }
-        return o
-    }
+
     func select(_ node: AlbumNode) {
         guard canOperate, node.children == nil else { return }
-        selected = node; let o = options(node)
-        assets = node.collection.map { PHAsset.fetchAssets(in: $0, options: o) } ?? PHAsset.fetchAssets(with: o)
-        total = assets?.count ?? 0
-        var start = 0
-        if let saved = defaults.string(forKey: "cursor." + node.id), let asset = PHAsset.fetchAssets(withLocalIdentifiers: [saved], options: nil).firstObject, let result = assets {
-            let i = result.index(of: asset); if i != NSNotFound { start = i }
-        }
-        seek(start)
+        last = nil
+        selected = node
+        assets = fetch(node)
+        if !isPendingView { defaults.set(node.id, forKey: "lastSource") }
+        seek(savedStart())
     }
-    func openPending() { if let pending { select(AlbumNode(id: pending.localIdentifier, title: "待删除", collection: pending, children: nil)) } }
+
+    func openPending() {
+        if let pending { select(AlbumNode(id: pending.localIdentifier, title: "待删除", collection: pending)) }
+    }
+
+    private func savedStart() -> Int {
+        guard let selected, let assets, !isPendingView else { return 0 }
+        let key = "cursor." + selected.id
+        let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Bookmark.self, from: $0) }
+            ?? defaults.string(forKey: key).map { Bookmark(id: $0, index: 0, completed: false) }
+        guard let saved else { return 0 }
+        let asset = PHAsset.fetchAssets(withLocalIdentifiers: [saved.id], options: nil).firstObject
+        return saved.start(resolved: asset.map { assets.index(of: $0) }, count: total)
+    }
+
+    private func save(_ asset: PHAsset, index: Int, completed: Bool) {
+        guard let selected, !isPendingView else { return }
+        let value = Bookmark(id: asset.localIdentifier, index: index, completed: completed)
+        defaults.set(try? JSONEncoder().encode(value), forKey: "cursor." + selected.id)
+    }
+
+    // PhotoKit fetch results stay lazy. Yield between batches in long runs of already marked items.
     private func seek(_ start: Int, step: Int = 1) {
+        scan?.cancel()
+        scan = nil
         guard let assets else { return }
-        let next = ReviewCursor.next(count: assets.count, startingAt: start, step: step) { i in
-            let a = assets.object(at: i)
-            return (a.mediaType == .image || a.mediaType == .video) && (self.isPendingView || !self.pendingIDs.contains(a.localIdentifier))
+        let lower = max(0, step == 1 ? start : start - 47)
+        let upper = min(total, step == 1 ? start + 48 : start + 1)
+        let next = ReviewCursor.next(count: max(0, upper - lower), startingAt: start - lower, step: step) { offset in
+            let a = assets.object(at: lower + offset)
+            return (a.mediaType == .image || a.mediaType == .video) &&
+                (isPendingView || members?.contains(a) == false)
         }
-        guard let next else {
-            if step < 0 { return }
-            stopMedia(); current = nil; gate.show(nil); canMark = false; loading = false; finished = true; return
-        }
-        index = next; position = next + 1; finished = false
-        let a = assets.object(at: next); current = a
-        if let selected { defaults.set(a.localIdentifier, forKey: "cursor." + selected.id) }
-        load(a); warm(assets, around: next)
-    }
-    func next() { guard !busy else { return }; seek(index + 1) }
-    func previous() { guard !busy else { return }; seek(finished ? total - 1 : index - 1, step: -1) }
-    func restart() { guard !busy else { return }; seek(0) }
-    private func stopMedia() {
-        generation = UUID(); if let imageRequest { cache.cancelImageRequest(imageRequest) }; if let videoRequest { cache.cancelImageRequest(videoRequest) }
-        imageRequest = nil; videoRequest = nil; statusObserver = nil
-        if let playbackObserver { NotificationCenter.default.removeObserver(playbackObserver) }; playbackObserver = nil
-        player.pause(); player.replaceCurrentItem(with: nil); image = nil; videoReady = false; imageLoaded = false
-    }
-    func suspend() { active = false; player.pause() }
-    func resume() { active = true; if videoReady { player.play() } }
-    func togglePlayback() { guard videoReady else { return }; if player.rate == 0 { player.play() } else { player.pause() } }
-    func toggleMute() { muted.toggle(); player.isMuted = muted }
-    func toggleProtection() { protectFavorites.toggle(); updateGate() }
-    private func updateGate() {
-        if let a = current, imageLoaded && (a.mediaType != .video || videoReady) { gate.loaded(a.localIdentifier) }
-        canMark = current != nil && imageLoaded && (current?.mediaType != .video || videoReady) && !busy && pending != nil && !isPendingView && !(protectFavorites && current?.isFavorite == true)
-        loading = !imageLoaded || (current?.mediaType == .video && !videoReady)
-    }
-    private func load(_ a: PHAsset) {
-        stopMedia(); gate.show(a.localIdentifier); canMark = false; loading = true
-        let token = generation; let id = a.localIdentifier
-        let opts = imageOptions
-        imageRequest = cache.requestImage(for: a, targetSize: target, contentMode: .aspectFit, options: opts) { [weak self] img, info in
-            let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) == true
-            let cancelled = (info?[PHImageCancelledKey] as? Bool) == true
-            Task { @MainActor in
-                guard let self, self.generation == token, self.current?.localIdentifier == id, !cancelled else { return }
-                if degraded && self.imageLoaded { return }
-                if let img { self.image = img; if !degraded { self.imageLoaded = true }; self.updateGate() }
-                else if !degraded { self.error = "无法读取当前照片；不会标记该照片。" }
+        if let next {
+            let index = lower + next
+            let asset = assets.object(at: index)
+            position = index + 1
+            finished = false
+            current = asset
+            gate.show(asset.localIdentifier)
+            save(asset, index: index, completed: false)
+            media.load(asset)
+            media.warm(assets, around: index)
+        } else if (step == 1 && upper < total) || (step == -1 && lower > 0) {
+            if step == 1 { current = nil; finished = false; media.clear() }
+            scan = Task { [weak self] in
+                await Task.yield()
+                if !Task.isCancelled { self?.seek(step == 1 ? upper : lower - 1, step: step) }
             }
+        } else if step == 1 {
+            media.clear()
+            gate.show(nil)
+            current = nil
+            position = total
+            finished = true
+            if let anchor = assets.lastObject { save(anchor, index: total - 1, completed: true) }
         }
-        guard a.mediaType == .video else { return }
-        let v = PHVideoRequestOptions(); v.isNetworkAccessAllowed = true; v.deliveryMode = .automatic
-        videoRequest = cache.requestPlayerItem(forVideo: a, options: v) { [weak self] item, _ in
-            Task { @MainActor in
-                guard let self, self.generation == token, self.current?.localIdentifier == id else { return }
-                guard let item else { self.error = "视频加载失败，可跳过或重试。"; return }
-                self.player.replaceCurrentItem(with: item); self.player.isMuted = self.muted
-                #if os(iOS)
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-                try? AVAudioSession.sharedInstance().setActive(true)
-                #endif
-                self.statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                    Task { @MainActor in
-                        guard let self, self.generation == token else { return }
-                        if item.status == .readyToPlay { self.videoReady = true; self.updateGate(); if self.active { self.player.play() } }
-                        if item.status == .failed { self.error = "视频无法播放。" }
-                    }
-                }
-                self.playbackObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                    Task { @MainActor in guard let self, self.generation == token else { return }; self.player.seek(to: .zero); if self.active { self.player.play() } }
-                }
+    }
+
+    func restart() { if canOperate { last = nil; seek(0) } }
+
+    func perform(_ action: ReviewAction, token: UUID) {
+        guard canOperate, media.visible, token == media.generation else { return }
+        switch action {
+        case .mark:
+            guard !isPendingView, canChangeMembership, let current else { return }
+            gate.loaded(current.localIdentifier)
+            guard let id = gate.begin() else { return }
+            change(current, adding: true, token: token, gateID: id)
+        case .keep:
+            guard let current else { return }
+            last = Decision(asset: current, addedTo: nil)
+            seek(position)
+        case .previous:
+            seek(finished ? total - 1 : position - 2, step: -1)
+        case .undo:
+            guard let last else { return }
+            if let albumID = last.addedTo {
+                guard pending?.localIdentifier == albumID else { return }
+                change(last.asset, adding: false, token: token)
+            } else {
+                self.last = nil
+                let i = assets?.index(of: last.asset) ?? NSNotFound
+                if i != NSNotFound { seek(i) }
             }
         }
     }
-    private func warm(_ result: PHFetchResult<PHAsset>, around i: Int) {
-        cache.stopCachingImages(for: cached, targetSize: target, contentMode: .aspectFit, options: imageOptions)
-        let lower = max(0, i - 2), upper = min(result.count, i + 9)
-        cached = (lower..<upper).map { result.object(at: $0) }
-        cache.startCachingImages(for: cached, targetSize: target, contentMode: .aspectFit, options: imageOptions)
+
+    func removeCurrent(token: UUID) {
+        guard token == media.generation, isPendingView, canChangeMembership, let current else { return }
+        change(current, adding: false, token: token)
     }
-    func requestMark() {
-        let token = generation
-        let expected = current?.localIdentifier
-        Task { await mark(expected: expected, token: token) }
+
+    private func change(_ asset: PHAsset, adding: Bool, token: UUID, gateID: String? = nil) {
+        guard let albumID = pending?.localIdentifier else { return }
+        // Lock synchronously, before yielding to PhotoKit or another key event.
+        busy = true
+        scan?.cancel()
+        scan = nil
+        Task {
+            defer {
+                busy = false
+                if let gateID { gate.finish(gateID) }
+                if needsRefresh { needsRefresh = false; reconcile() }
+            }
+            guard media.visible, token == media.generation else { return }
+            guard let album = destination(albumID) else { invalidDestination(); return }
+            let id = asset.localIdentifier
+            guard let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+                  !(adding && protectFavorites && fresh.isFavorite),
+                  PHAsset.fetchAssets(in: album, options: nil).contains(fresh) != adding else {
+                needsRefresh = true
+                error = "照片或标记已变化，请核对当前状态。"
+                return
+            }
+            do {
+                try await library.performChanges {
+                    let request = PHAssetCollectionChangeRequest(for: album)
+                    if adding { request?.addAssets([fresh] as NSArray) }
+                    else { request?.removeAssets([fresh] as NSArray) }
+                }
+                guard token == media.generation, pending?.localIdentifier == albumID,
+                      let latest = destination(albumID) else { invalidDestination(); return }
+                let verified = PHAsset.fetchAssets(in: latest, options: nil)
+                guard verified.contains(fresh) == adding else {
+                    error = "无法确认相簿变更，请检查「照片」中的标记。"
+                    return
+                }
+                members = verified
+                last = adding ? Decision(asset: fresh, addedTo: albumID) : nil
+                if isPendingView, let selected {
+                    assets = fetch(selected)
+                    seek(max(0, min(position - 1, total - 1)))
+                } else if let assets {
+                    let anchor = assets.index(of: fresh)
+                    if anchor != NSNotFound { seek(anchor + (adding ? 1 : 0)) }
+                }
+            } catch { self.error = error.localizedDescription }
+        }
     }
-    private func mark(expected: String?, token: UUID) async {
-        guard generation == token, current?.localIdentifier == expected, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized, canMark, let album = pending, let asset = current, let id = gate.begin(), asset.localIdentifier == id else { return }
-        busy = true; canMark = false; defer { busy = false; gate.finish(id); if current != nil { updateGate() } }
-        guard let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject, !(protectFavorites && fresh.isFavorite), album.canPerform(.addContent), !pendingIDs.contains(id) else { error = "照片或相簿已变化，请重新选择。"; return }
-        do {
-            try await library.performChanges { PHAssetCollectionChangeRequest(for: album)?.addAssets([fresh] as NSArray) }
-            // Verify membership rather than treating a no-op transaction as success.
-            let latest = PHAsset.fetchAssets(in: album, options: nil)
-            guard latest.index(of: fresh) != NSNotFound else { error = "未确认相簿写入，请重试。"; return }
-            pendingIDs.insert(id); pendingAssets = latest; pendingCount = latest.count
-            undoID = id; undoAlbumID = album.localIdentifier
-            let anchor = assets?.index(of: fresh) ?? NSNotFound
-            seek(anchor == NSNotFound ? min(index, total) : anchor + 1)
-        } catch { self.error = error.localizedDescription }
-    }
-    func undo() async { if let id = undoID, pending?.localIdentifier == undoAlbumID { await unmark(id) } }
-    func unmarkCurrent() async { if isPendingView, let id = current?.localIdentifier { await unmark(id) } }
-    private func unmark(_ id: String) async {
-        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized, !busy, let album = pending, pendingIDs.contains(id), let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject, album.canPerform(.removeContent) else { return }
-        busy = true; defer { busy = false; if current != nil { updateGate() } }
-        do {
-            try await library.performChanges { PHAssetCollectionChangeRequest(for: album)?.removeAssets([a] as NSArray) }
-            let latest = PHAsset.fetchAssets(in: album, options: nil)
-            guard latest.index(of: a) == NSNotFound else { error = "未确认撤销。"; return }
-            pendingIDs.remove(id); pendingAssets = latest; pendingCount = latest.count
-            undoID = nil; undoAlbumID = nil
-            if isPendingView { assets = PHAsset.fetchAssets(in: album, options: selected.map(options)); total = assets?.count ?? 0; seek(index) }
-            else if let assets { let old = assets.index(of: a); if old != NSNotFound { seek(old) } }
-        } catch { self.error = error.localizedDescription }
-    }
+
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
         Task { @MainActor [weak self] in self?.apply(changeInstance) }
     }
+
     private func apply(_ change: PHChange) {
-        if let pending, let details = change.changeDetails(for: pending), details.objectWasDeleted {
-            self.pending = nil; selected = nil; stopMedia(); current = nil; gate.show(nil); canMark = false; error = "待删除相簿已被删除，请重新打开应用并绑定。"; return
+        refreshAccess()
+        guard authorized, let pending else { return }
+        if busy { needsRefresh = true; return }
+        if change.changeDetails(for: pending) != nil ||
+            members.flatMap({ change.changeDetails(for: $0) }) != nil ||
+            assets.flatMap({ change.changeDetails(for: $0) }) != nil ||
+            selected?.collection.flatMap({ change.changeDetails(for: $0) }) != nil {
+            reconcile()
         }
-        if let result = pendingAssets, let details = change.changeDetails(for: result) {
-            if details.hasIncrementalChanges {
-                for a in details.removedObjects { pendingIDs.remove(a.localIdentifier) }
-                for a in details.insertedObjects { pendingIDs.insert(a.localIdentifier) }
-                pendingAssets = details.fetchResultAfterChanges; pendingCount = details.fetchResultAfterChanges.count
-            } else { refreshPending() }
-        }
-        if let result = assets, let details = change.changeDetails(for: result) {
-            assets = details.fetchResultAfterChanges; total = assets?.count ?? 0
-            if !busy, let current, let assets {
-                let i = assets.index(of: current); if i == NSNotFound || (!isPendingView && pendingIDs.contains(current.localIdentifier)) { seek(min(index, total)) } else { index = i; position = i + 1; self.current = assets.object(at: i); updateGate() }
-            }
-        }
-        if !busy, let current, !isPendingView, pendingIDs.contains(current.localIdentifier) { seek(index + 1) }
     }
-    func reloadAlbums() { refreshAlbums() }
+
+    private func reconcile() {
+        guard let pending, let selected else { return }
+        guard let album = destination(pending.localIdentifier) else { invalidDestination(); return }
+        self.pending = album
+        members = PHAsset.fetchAssets(in: album, options: nil)
+        if let last, last.addedTo != nil, members?.contains(last.asset) == false { self.last = nil }
+        if let source = selected.collection,
+           PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [source.localIdentifier], options: nil).count == 0 {
+            refreshAlbums()
+            media.clear()
+            current = nil
+            self.selected = nil
+            last = nil
+            scan?.cancel()
+            error = "原相簿已不可用，请重新选择。"
+            return
+        }
+        let result = fetch(selected)
+        assets = result
+        guard let current else { seek(savedStart()); return }
+        let index = result.index(of: current)
+        if index == NSNotFound { seek(max(0, position - 1)) }
+        else if !isPendingView && members?.contains(current) == true { seek(index + 1) }
+        else {
+            let fresh = result.object(at: index)
+            if current.modificationDate != fresh.modificationDate { seek(index) }
+            else { position = index + 1; self.current = fresh }
+        }
+    }
 }

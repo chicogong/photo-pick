@@ -15,3 +15,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: ./scripts/build.sh
+      - run: ./scripts/test-simulator.sh
+        timeout-minutes: 8
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          for results in DerivedData/fixture.*/Review.xcresult; do
+            if [ -d "$results" ]; then xcrun xcresulttool export attachments --path "$results" --output-path DerivedData/simulator-screens; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-test
+          path: DerivedData/simulator-screens/
+          retention-days: 3

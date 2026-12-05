@@ -1,15 +1,15 @@
 import SwiftUI
-import AVKit
 import Photos
-#if os(macOS)
-import AppKit
-#endif
+
+private let accent = Color(red: 0.17, green: 0.46, blue: 0.41)
 
 @main @MainActor struct PhotoPickApp: App {
     @StateObject private var model = LibraryModel()
     var body: some Scene {
         #if os(macOS)
-        Window("PhotoPick", id: "main") { RootView(model: model) }.defaultSize(width: 1050, height: 720)
+        Window("PhotoPick", id: "main") {
+            RootView(model: model).frame(minWidth: 840, minHeight: 500)
+        }.defaultSize(width: 1120, height: 740)
         #else
         WindowGroup { RootView(model: model) }
         #endif
@@ -20,130 +20,259 @@ import AppKit
     @ObservedObject var model: LibraryModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var search = ""
-    @State private var columnVisibility = NavigationSplitViewVisibility.all
-    @State private var started = false
-    #if os(macOS)
-    @State private var keyboard = KeyboardHandler()
-    #endif
+    @State private var column = NavigationSplitViewColumn.detail
+
     var body: some View {
         Group {
-            if !model.authorized { VStack(spacing: 16) { Text("PhotoPick").font(.largeTitle); Text("需要 Apple 照片完整访问权限"); Button("授权 / 重试") { Task { await model.start() } } }.padding() }
-            else if model.pending == nil { setup }
+            if !model.authorized || model.pending == nil { setup }
             else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    List {
-                        Section("图库 / 相簿") {
-                            OutlineGroup(filtered(model.nodes), children: \.children) { node in
-                                if node.children != nil { Label(node.title, systemImage: "folder") }
-                                else { Button { model.select(node); showDetail() } label: { Label(node.title, systemImage: "photo.on.rectangle") }.buttonStyle(.plain).disabled(model.busy) }
-                            }
-                        }
-                        Section { Button { model.openPending(); showDetail() } label: { Label("待删除 (\(model.pendingCount))", systemImage: "tray") }.disabled(model.busy) }
-                    }.searchable(text: $search, prompt: "搜索相簿")
-                        .navigationTitle("相簿")
-                        .toolbar { Button { model.reloadAlbums() } label: { Image(systemName: "arrow.clockwise") } }
-                } detail: { BrowserView(model: model) }
+                NavigationSplitView(preferredCompactColumn: $column) {
+                    sidebar
+                } detail: {
+                    BrowserView(model: model, media: model.media)
+                }
             }
         }
-        .task { if !started { started = true; await model.start() } }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } else { model.suspend() } }
-        .alert("提示", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("好") { model.error = nil } } message: { Text(model.error ?? "") }
-        #if os(macOS)
-        .onAppear { keyboard.install(model: model) }
-        .onDisappear { keyboard.remove() }
-        #endif
-    }
-    private func showDetail() {
-        #if os(iOS)
-        columnVisibility = .detailOnly
-        #endif
-    }
-    private func filtered(_ nodes: [AlbumNode]) -> [AlbumNode] {
-        guard !search.isEmpty else { return nodes }
-        return nodes.compactMap { node in
-            if node.title.localizedCaseInsensitiveContains(search) { return node }
-            if let children = node.children { let matches = filtered(children); if !matches.isEmpty { return AlbumNode(id: node.id, title: node.title, collection: nil, children: matches) } }
-            return nil
+        .tint(accent)
+        .onAppear { model.refreshAccess() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.refreshAccess() }
         }
+        .alert("PhotoPick", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("好") { model.error = nil }
+        } message: { Text(model.error ?? "") }
     }
+
     private var setup: some View {
-        VStack(spacing: 18) {
-            Text("选择待删除相簿").font(.title)
-            Text("只添加相簿引用，不会删除或移动原件。两台设备请选择同一个已同步的相簿。")
-            ForEach(model.candidates, id: \.localIdentifier) { album in
-                Button("使用 \(album.localizedTitle ?? "相簿")（\(album.localIdentifier.suffix(8))）") { model.bind(album) }
+        VStack(spacing: 20) {
+            Image("Brand").resizable().frame(width: 88, height: 88).accessibilityHidden(true)
+            if !model.authorized {
+                Text("PhotoPick").font(.system(.largeTitle, design: .rounded).bold())
+                Text("轻松筛选，留下值得保留的照片。").foregroundStyle(.secondary)
+                Button("允许访问照片") { Task { await model.authorize() } }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                Text("需要完全访问图库。标记只加入待删除相簿，原件始终保留。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text(PendingAlbumPolicy.title).font(.title2.bold())
+                Text("所有标记都放在这个相簿里，原件始终保留。").foregroundStyle(.secondary)
+                if model.candidates.count == 1, let album = model.candidates.first {
+                    Button("使用已有相簿") { model.bind(album) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                } else if model.candidates.isEmpty {
+                    Button("创建待删除相簿") { Task { await model.createPending() } }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    Text("已在另一台设备创建？请等 iCloud 照片同步后刷新。")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("发现多个同名相簿。请在「照片」中核对并重命名多余的相簿，再刷新。")
+                }
+                Button("刷新相簿") { model.refreshAccess() }.buttonStyle(.borderless)
             }
-            Button("创建 PhotoPick · 待删除") { Task { await model.createPending() } }.disabled(model.busy)
-            Button("重新读取相簿") { Task { await model.start() } }.disabled(model.busy)
-        }.padding().frame(maxWidth: 500)
+        }
+        .disabled(model.busy).multilineTextAlignment(.center)
+        .frame(maxWidth: 340).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var sidebar: some View {
+        List {
+            if search.isEmpty {
+                Section("图库") {
+                    ForEach(model.nodes.prefix(3)) { node in row(node) }
+                    if let album = model.pending {
+                        row(AlbumNode(id: album.localIdentifier, title: "待删除", collection: album), pending: true)
+                    }
+                }
+                Section("我的相簿") {
+                    OutlineGroup(Array(model.nodes.dropFirst(3)), children: \.children) { node in
+                        if node.children != nil { Label(node.title, systemImage: "folder") }
+                        else { row(node) }
+                    }
+                }
+            } else {
+                ForEach(matches(model.nodes)) { node in row(node) }
+            }
+        }
+        .navigationTitle("相簿")
+        .searchable(text: $search, prompt: "搜索相簿")
+        .toolbar {
+            Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }
+        }
+    }
+
+    private func row(_ node: AlbumNode, pending: Bool = false) -> some View {
+        let icon = ["all": "photo.stack", "videos": "video", "screenshots": "viewfinder"][node.id]
+        return Button {
+            if pending { model.openPending() } else { model.select(node) }
+            #if os(macOS)
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            #endif
+            column = .detail
+        } label: {
+            HStack {
+                Label(node.title, systemImage: icon ?? (pending ? "tray" : "rectangle.stack"))
+                Spacer(minLength: 4)
+                if pending { Text(model.pendingCount.formatted()).monospacedDigit().foregroundStyle(.secondary) }
+            }.padding(.vertical, 4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(model.busy).accessibilityIdentifier(pending ? "pending" : node.id)
+        .listRowBackground(model.selected?.id == node.id ? accent.opacity(0.15) : Color.clear)
+    }
+
+    private func matches(_ nodes: [AlbumNode], path: String = "") -> [AlbumNode] {
+        nodes.flatMap { node -> [AlbumNode] in
+            let title = path + node.title
+            if let children = node.children { return matches(children, path: title + " / ") }
+            guard title.localizedCaseInsensitiveContains(search) else { return [] }
+            return [AlbumNode(id: node.id, title: title, collection: node.collection)]
+        }
     }
 }
 
 @MainActor struct BrowserView: View {
     @ObservedObject var model: LibraryModel
+    @ObservedObject var media: MediaController
+    @Environment(\.scenePhase) private var phase
+    @State private var shown = false
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
+
     var body: some View {
-        VStack(spacing: 10) {
-            if let node = model.selected {
-                HStack { Text(node.title).font(.headline); Spacer(); Text("\(model.position) / \(model.total)").monospacedDigit(); Text("待删除 \(model.pendingCount)").foregroundStyle(.secondary) }.padding(.horizontal)
-                if model.finished { ContentUnavailableView("本相簿浏览完成", systemImage: "checkmark.circle"); Button("从头浏览") { model.restart() } }
-                else if let a = model.current {
-                    ZStack {
-                        Color.black
-                        if a.mediaType == .video && model.videoReady { VideoPlayer(player: model.player) }
-                        else if let image = model.image {
-                            #if os(macOS)
-                            Image(nsImage: image).resizable().scaledToFit().scaleEffect(zoom)
-                            #else
-                            Image(uiImage: image).resizable().scaledToFit().scaleEffect(zoom)
-                            #endif
-                        }
-                        if model.loading { ProgressView().tint(.white).padding(12).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)) }
-                    }.clipped().contentShape(Rectangle())
-                    .gesture(MagnifyGesture().onChanged { value in if a.mediaType == .image { zoom = min(5, max(1, initialZoom * value.magnification)) } }.onEnded { _ in initialZoom = zoom })
-                    #if os(iOS)
-                    .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { v in
-                        guard zoom == 1, !model.busy else { return }
-                        let x = v.translation.width, y = v.translation.height
-                        if abs(y) > abs(x) * 1.3 && y < -85 { model.requestMark() }
-                        else if abs(y) > abs(x) * 1.3 && y > 85 { Task { await model.undo() } }
-                        else if abs(x) > abs(y) * 1.3 && x < -65 { model.next() }
-                        else if abs(x) > abs(y) * 1.3 && x > 65 { model.previous() }
-                    })
+        let token = media.generation
+        VStack(spacing: 0) {
+            if model.selected != nil {
+                header
+                stage(token)
+                controls(token)
+            } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.stack") }
+        }
+        .navigationTitle(model.selected?.title ?? "PhotoPick")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #else
+        .background(ReviewKeyboard(model: model, token: token, ready: model.canChangeMembership).frame(width: 0, height: 0))
+        #endif
+        .onChange(of: token) { _, _ in zoom = 1; initialZoom = 1 }
+        .onAppear { shown = true; media.setVisible(phase == .active) }
+        .onDisappear { shown = false; media.setVisible(false) }
+        .onChange(of: phase) { _, phase in media.setVisible(shown && phase == .active) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Text("\(model.position) / \(model.total)").monospacedDigit().fontWeight(.semibold).accessibilityIdentifier("position")
+            if let date = model.current?.creationDate {
+                Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
+            }
+            if model.current?.isFavorite == true {
+                Image(systemName: "heart.fill").foregroundStyle(.pink).accessibilityLabel("收藏")
+            }
+            Spacer(minLength: 0)
+            if model.busy { ProgressView().controlSize(.small) }
+            Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
+                .accessibilityLabel("待删除 \(model.pendingCount)").accessibilityIdentifier("count")
+            Button { model.protectFavorites.toggle() } label: {
+                Image(systemName: model.protectFavorites ? "lock.shield" : "lock.open")
+                    .frame(minWidth: 30, minHeight: 38)
+            }
+            .disabled(model.busy).buttonStyle(.plain)
+            .help(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
+        }
+        .font(.subheadline).lineLimit(1).padding(.horizontal, 16)
+    }
+
+    private func stage(_ token: UUID) -> some View {
+        ZStack {
+            Color(white: 0.055)
+            if model.finished {
+                VStack(spacing: 14) {
+                    Image(systemName: model.total == 0 ? "photo.stack" : "checkmark.circle")
+                        .font(.system(size: 36, weight: .light))
+                    Text(model.total == 0 ? "相簿为空" : "已浏览到最后一张").font(.title3.weight(.medium))
+                    if model.total > 0 { Button("从头浏览") { model.restart() }.buttonStyle(.bordered) }
+                }.foregroundStyle(.white).environment(\.colorScheme, .dark)
+            } else {
+                if let image = media.image {
+                    #if os(macOS)
+                    Image(nsImage: image).resizable().scaledToFit().scaleEffect(zoom)
+                    #else
+                    Image(uiImage: image).resizable().scaledToFit().scaleEffect(zoom)
                     #endif
-                    .onChange(of: a.localIdentifier) { _, _ in zoom = 1; initialZoom = 1 }
-                    Text(a.creationDate?.formatted(date: .abbreviated, time: .shortened) ?? "未知日期").font(.caption).foregroundStyle(.secondary)
-                    if a.isFavorite && model.protectFavorites { Text("收藏保护开启").font(.caption) }
-                    HStack {
-                        Button { Task { await model.undo() } } label: { Label("撤销", systemImage: "arrow.uturn.backward") }.disabled(!model.hasUndo || model.busy)
-                        Spacer()
-                        if model.isPendingView { Button("移出待删除相簿") { Task { await model.unmarkCurrent() } }.disabled(model.busy) }
-                        else {
-                            Button { model.requestMark() } label: { Label(markLabel, systemImage: "tray.and.arrow.down") }.disabled(!model.canMark)
-                        }
-                        Button(keepLabel) { model.next() }.disabled(model.busy)
-                        Button { model.previous() } label: { Image(systemName: "chevron.left") }.disabled(model.busy)
-                        Spacer()
-                        if a.mediaType == .video { Button { model.toggleMute() } label: { Image(systemName: model.muted ? "speaker.slash" : "speaker.wave.2") } }
-                        Button { model.toggleProtection() } label: { Image(systemName: model.protectFavorites ? "lock.shield" : "lock.open") }.help("切换收藏保护")
-                    }.padding(.horizontal).padding(.bottom, 8)
                 }
-            } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.on.rectangle") }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    private var markLabel: String {
-        #if os(macOS)
-        return "Fn / D · 待删除"
-        #else
-        return "待删除"
+                if let player = media.player {
+                    Movie(player: player) { media.displayedVideo(token) }
+                        .background(Color(white: 0.055)).opacity(media.ready ? 1 : 0.01)
+                        .allowsHitTesting(false)
+                }
+                if media.failed {
+                    VStack(spacing: 8) {
+                        Text("暂时无法加载，标记已暂停")
+                        Button("重试") { if let asset = model.current { media.load(asset) } }
+                    }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                } else if !media.ready { ProgressView().tint(.white).environment(\.colorScheme, .dark) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped().contentShape(Rectangle())
+        .gesture(MagnifyGesture().onChanged { value in
+            if model.current?.mediaType == .image { zoom = min(5, max(1, initialZoom * value.magnification)) }
+        }.onEnded { _ in initialZoom = zoom })
+        #if os(iOS)
+        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
+            guard zoom == 1, value.startLocation.x > 24,
+                  let action = ReviewAction.swipe(x: value.translation.width, y: value.translation.height) else { return }
+            model.perform(action, token: token)
+        })
         #endif
+        // Changing the media identity cancels any gesture that started on a different asset.
+        .id(token)
+        .overlay(alignment: .bottomTrailing) {
+            if media.player != nil, !media.failed {
+                HStack(spacing: 0) {
+                    Button { media.togglePlayback() } label: {
+                        Image(systemName: media.paused ? "play.fill" : "pause.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel(media.paused ? "播放" : "暂停")
+                    Button { media.toggleMute() } label: {
+                        Image(systemName: media.muted ? "speaker.slash" : "speaker.wave.2").frame(width: 44, height: 44)
+                    }.accessibilityLabel(media.muted ? "打开声音" : "静音")
+                }.buttonStyle(.plain).foregroundStyle(.white).background(.black.opacity(0.55), in: Capsule()).padding(12)
+            }
+        }
     }
-    private var keepLabel: String {
+
+    private func controls(_ token: UUID) -> some View {
+        let reviewing = model.isPendingView
+        let protected = !reviewing && model.protectFavorites && model.current?.isFavorite == true
         #if os(macOS)
-        return "Space · 保留"
+        let hints = ["⌘ Z", "Fn / D", "空格"]
         #else
-        return "保留"
+        let hints = ["下滑", "上滑", "左滑"]
         #endif
+        return HStack(spacing: 10) {
+            Button { model.perform(.undo, token: token) } label: {
+                actionLabel("撤销", hint: hints[0], icon: "arrow.uturn.backward")
+            }.disabled(!model.hasUndo).accessibilityIdentifier("undo")
+            Button {
+                if reviewing { model.removeCurrent(token: token) }
+                else { model.perform(.mark, token: token) }
+            } label: {
+                actionLabel(reviewing ? "移出" : "待删除",
+                            hint: reviewing ? "仅移出相簿" : (protected ? "收藏保护" : hints[1]),
+                            icon: reviewing ? "tray.and.arrow.up" : "tray.and.arrow.down")
+            }.disabled(!model.canChangeMembership).accessibilityIdentifier("mark")
+            Button { model.perform(.keep, token: token) } label: {
+                actionLabel(reviewing ? "下一张" : "保留", hint: hints[2], icon: reviewing ? "arrow.right" : "checkmark")
+            }.buttonStyle(.borderedProminent).disabled(model.current == nil).accessibilityIdentifier("keep")
+        }
+        .buttonStyle(.bordered).disabled(model.busy)
+        .frame(maxWidth: 490).padding(.horizontal, 12).padding(.vertical, 14)
+    }
+
+    private func actionLabel(_ title: String, hint: String, icon: String) -> some View {
+        VStack(spacing: 3) {
+            Label(title, systemImage: icon).labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold))
+            Text(hint).font(.caption).opacity(0.8)
+        }
+        .lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity, minHeight: 42)
     }
 }

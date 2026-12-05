@@ -1,0 +1,83 @@
+#if targetEnvironment(simulator)
+import XCTest
+
+@MainActor final class ScreenTests: XCTestCase {
+    let app = XCUIApplication()
+
+    private func ready(_ button: String) -> XCUIElement {
+        let element = app.buttons[button]
+        let p = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        expect(element, p)
+        return element
+    }
+
+    private func expect(_ element: XCUIElement, _ predicate: NSPredicate) {
+        let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 20), .completed, "\(element) \(predicate)")
+    }
+
+    private func count(_ expected: Int) {
+        let label = app.descendants(matching: .any)["count"]
+        expect(label, NSPredicate(format: "label == %@", "待删除 \(expected)"))
+    }
+
+    private func swipe(_ x: CGFloat, _ y: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)))
+    }
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testScreeningOnFreshSimulator() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PHOTOPICK_DISPOSABLE"] == "YES")
+        continueAfterFailure = false
+        app.launch()
+        ready("创建待删除相簿").tap()
+        _ = ready("mark")
+        count(0)
+        capture("browser")
+        let position = app.staticTexts["position"]
+        let first = position.label
+        swipe(0, -160)
+        count(1)
+        _ = ready("undo")
+        XCTAssertNotEqual(position.label, first)
+        swipe(0, 160)
+        count(0)
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        swipe(-150, 0)
+        _ = ready("undo")
+        let second = position.label
+        XCTAssertNotEqual(second, first)
+        ready("undo").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        ready("keep").tap()
+        _ = ready("mark")
+        app.terminate()
+        app.launch()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, second)
+
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("videos").tap()
+        _ = ready("mark") // requires a real first video frame
+        _ = ready("暂停")
+        _ = ready("静音")
+        capture("video")
+        ready("mark").tap()
+        count(1)
+        XCTAssertTrue(app.buttons["从头浏览"].waitForExistence(timeout: 10))
+        ready("undo").tap()
+        count(0)
+        _ = ready("mark")
+        XCTAssertTrue(app.buttons["暂停"].exists)
+    }
+}
+#endif
