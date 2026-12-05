@@ -35,6 +35,9 @@ import Photos
                 ForEach(rows(library + model.nodes.dropFirst(3))) { row($0) }
             }
         }
+        #if os(macOS)
+        .navigationSplitViewColumnWidth(min: 215, ideal: 260, max: 420)
+        #endif
         .navigationTitle("相簿")
         .searchable(text: $search, prompt: "搜索相簿")
         .toolbar {

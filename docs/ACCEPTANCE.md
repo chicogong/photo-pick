@@ -47,3 +47,12 @@
 - [Apple 的照片访问权限说明](https://developer.apple.com/videos/play/wwdc2021/10046/)介绍有限访问下的相簿限制。
 - [iCloud 照片](https://support.apple.com/en-euro/guide/photos/phtf5e48489c/mac)负责跨设备同步。PhotoPick 只核对本机写入。
 - [Mac 键盘设置](https://support.apple.com/en-kz/guide/mac-help/-kbdm162/mac)可能为 Fn 或地球仪键分配系统操作。
+
+## 0.2.0 交互与视频回归
+
+[交互回归记录](https://github.com/chicogong/photo-pick/actions/runs/47521771835)的 17 项核心测试、双端编译和模拟器操作测试通过。该次运行在真机打包的架构校验步骤失败，修正后以[当前构建记录](https://github.com/chicogong/photo-pick/actions)为准。
+
+- Mac 用独立测试窗口接入相同的键盘处理器和侧栏。展开文件夹、进入子相簿后，← / ↑ 返回、→ / ↓ 前进、空格前进、搜索框内不翻页。实体触控板手势仍待验证。
+- iPhone 模拟器覆盖切换来源再返回、右滑、显式从头浏览、专用相簿在重启后续看。进度以相簿本机 ID 区分，待删除相簿也有独立进度。点击当前相簿不重置进度或撤销。
+- 旧版 Mac 曾同时出现出站访问被拒和播放器加载失败。补充沙盒的网络客户端权限。收到系统下载进度时显示百分比，15 秒无新进度提供手动重试。网络或播放错误最多自动换一种读取方式一次，权限拒绝或取消不自动重试。真实 iCloud 视频是否恢复仍需复测。
+- 云端 iPhone 真机包不带签名，不包含测试素材。安装时需要本机签名，免费账户的授权有期限。禁止把账号、私钥、设备标识或签名描述文件提交到 CI。

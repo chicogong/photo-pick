@@ -8,7 +8,7 @@ xcodebuild -project PhotoPick.xcodeproj -scheme PhotoPickiOS -configuration Rele
 app="$out/Build/Products/Release-iphoneos/PhotoPick.app"
 test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.chicogong.photopick.ios
-xcrun lipo -verify_arch arm64 "$app/PhotoPick"
+xcrun lipo "$app/PhotoPick" -verify_arch arm64
 stage=$(mktemp -d "$out/package.XXXXXX")
 mkdir "$stage/Payload"
 ditto "$app" "$stage/Payload/PhotoPick.app"
