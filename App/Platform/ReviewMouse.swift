@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Confined to the central canvas. Side cards and playback controls remain separate.
 struct ReviewMouse: NSViewRepresentable {
+    let model: LibraryModel
+    var owner: HoldInput = .photo
     let token: UUID
     let canMark: Bool
     let enabled: Bool
@@ -17,6 +19,7 @@ struct ReviewMouse: NSViewRepresentable {
         private var config: ReviewMouse?
         private var origin = NSPoint.zero
         private var press: ReviewPress?
+        private var ownedPress = false
         private var armedAt = Double.infinity
 
         override var mouseDownCanMoveWindow: Bool { false }
@@ -31,7 +34,7 @@ struct ReviewMouse: NSViewRepresentable {
         }
 
         override func viewDidMoveToWindow() {
-            press = nil
+            disarm()
             NotificationCenter.default.removeObserver(self)
             if let window {
                 NotificationCenter.default.addObserver(self, selector: #selector(disarm),
@@ -39,7 +42,11 @@ struct ReviewMouse: NSViewRepresentable {
             }
         }
 
-        @objc private func disarm() { press = nil }
+        @objc private func disarm() {
+            if let config, ownedPress { config.model.hold.cancel(config.owner) }
+            ownedPress = false
+            press = nil
+        }
 
         private func accepts(_ event: NSEvent) -> Bool {
             config?.enabled == true && NSApp.isActive && window?.isKeyWindow == true &&
@@ -49,16 +56,25 @@ struct ReviewMouse: NSViewRepresentable {
         }
 
         private func down(_ event: NSEvent, secondary: Bool) {
-            press = nil
+            disarm()
             guard accepts(event), let config else { return }
             origin = event.locationInWindow
             press = ReviewPress(token: config.token, secondary: secondary,
                                 canMark: config.canMark && event.timestamp >= armedAt,
                                 start: event.timestamp)
+            if !secondary && press?.canMark == true {
+                ownedPress = config.model.hold.begin(config.owner, token: config.token, on: config.model)
+            }
         }
 
         private func up(_ event: NSEvent, secondary: Bool) {
-            defer { press = nil }
+            defer { press = nil; ownedPress = false }
+            if let config, ownedPress {
+                if accepts(event), !secondary, hypot(event.locationInWindow.x - origin.x, event.locationInWindow.y - origin.y) <= 6 {
+                    config.model.hold.release(config.owner, on: config.model)
+                } else { config.model.hold.cancel(config.owner) }
+                return
+            }
             guard accepts(event), let config,
                   let action = press?.release(on: config.token, secondary: secondary, canMark: config.canMark,
                     time: event.timestamp, dx: event.locationInWindow.x - origin.x,
@@ -72,6 +88,10 @@ struct ReviewMouse: NSViewRepresentable {
         override func rightMouseUp(with event: NSEvent) { up(event, secondary: true) }
         override func mouseDragged(with event: NSEvent) {
             if hypot(event.locationInWindow.x - origin.x, event.locationInWindow.y - origin.y) > 6 {
+                if let config, ownedPress {
+                    config.model.hold.cancel(config.owner)
+                    ownedPress = false
+                }
                 press?.dragged = true
             }
         }

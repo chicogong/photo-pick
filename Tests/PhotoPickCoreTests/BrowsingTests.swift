@@ -73,6 +73,16 @@ final class BrowsingTests: XCTestCase {
         }
     }
 
+    func testCompletionBookmarkReadsPreviousFormatAndPersistsSnapshot() throws {
+        let old = Data(#"{"id":"last","index":130,"completed":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(Bookmark.self, from: old)
+        XCTAssertTrue(decoded.completed)
+        XCTAssertNil(decoded.blocks)
+        let complete = Bookmark(id: "last", index: 130, completed: true, finishedAt: Date(),
+                                blocks: Data(repeating: 0x7f, count: 64))
+        XCTAssertEqual(try JSONDecoder().decode(Bookmark.self, from: JSONEncoder().encode(complete)), complete)
+    }
+
     func testIndependentSourcesSurviveReopeningAndUpgrade() {
         let name = UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!

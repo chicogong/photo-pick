@@ -10,6 +10,7 @@ let accent = Color.indigo
         Window("PhotoPick", id: "main") {
             RootView(model: model).frame(minWidth: 840, minHeight: 500)
         }.defaultSize(width: 1120, height: 740)
+        Settings { ReviewSettings(model: model) }
         #else
         WindowGroup { RootView(model: model) }
         #endif
@@ -20,6 +21,9 @@ let accent = Color.indigo
     let model: LibraryModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var expanded: Set<String> = []
+    #if os(iOS)
+    @State private var showsSettings = false
+    #endif
     @State private var column = NavigationSplitViewColumn.detail
 
     var body: some View {
@@ -28,11 +32,20 @@ let accent = Color.indigo
             else {
                 NavigationSplitView(preferredCompactColumn: $column) {
                     AlbumSidebar(model: model, column: $column, expanded: $expanded)
+                        #if os(iOS)
+                        .toolbar { settingsButton }
+                        #endif
                 } detail: {
                     BrowserView(model: model, media: model.media)
+                        #if os(iOS)
+                        .toolbar { settingsButton }
+                        #endif
                 }
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showsSettings) { NavigationStack { ReviewSettings(model: model) } }
+        #endif
         .tint(accent)
         .onAppear { model.refreshAccess() }
         .onChange(of: scenePhase) { _, phase in
@@ -57,6 +70,15 @@ let accent = Color.indigo
             Button("好") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
+
+    #if os(iOS)
+    private var settingsButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { model.hold.cancel(); showsSettings = true } label: { Label("设置", systemImage: "gearshape") }
+                .accessibilityIdentifier("review-settings").disabled(model.busy)
+        }
+    }
+    #endif
 
     private var brand: Image {
         #if os(macOS)

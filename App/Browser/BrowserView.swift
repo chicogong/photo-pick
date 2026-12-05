@@ -20,7 +20,7 @@ import Photos
                 stage(token)
                 if let asset = model.current { AssetInfoBar(asset: asset).id(PreviewKey(asset)) }
                 if model.isPendingView { pendingControls(token).id(token) }
-                else { controls(token).id(token) }
+                else { controls(token) }
             } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.stack") }
         }
         .navigationTitle(model.selected?.title ?? "PhotoPick")
@@ -29,13 +29,16 @@ import Photos
         #endif
         .onChange(of: token) { _, _ in zoom = 1; initialZoom = 1 }
         .onAppear { shown = true; syncVisibility() }
-        .onDisappear { shown = false; media.setVisible(false) }
+        .onDisappear { shown = false; model.hold.cancel(); media.setVisible(false) }
+        .onChange(of: zoom) { _, value in if value != 1 { model.hold.cancel() } }
         .onChange(of: phase) { _, _ in syncVisibility() }
         .onChange(of: model.showsGrid) { _, _ in syncVisibility() }
     }
 
     private func syncVisibility() {
-        media.setVisible(shown && !model.showsGrid && phase == .active)
+        let visible = shown && !model.showsGrid && phase == .active
+        if !visible { model.hold.cancel() }
+        media.setVisible(visible)
     }
 
     private var header: some View {
@@ -129,7 +132,27 @@ import Photos
                     Image(systemName: model.total == 0 ? "photo.stack" : "checkmark.circle")
                         .font(.system(size: 36, weight: .light))
                     Text(model.total == 0 ? "相簿为空" : "已浏览到最后一张").font(.title3.weight(.medium))
-                    if model.total > 0 { Button("从头浏览") { model.restart() }.buttonStyle(.bordered) }
+                    if model.total > 0 {
+                        switch model.endUpdate {
+                        case .checking:
+                            ProgressView("正在检查相簿更新").controlSize(.small)
+                        case .appended(_, let count):
+                            Button("浏览末尾新增的 \(count) 项") { model.resumeChanges() }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("resume-changes")
+                        case .changed(let start):
+                            Text("之前的位置有新增、移除或编辑").font(.callout)
+                            Button("从第 \(start + 1) 项附近复核") { model.resumeChanges() }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("resume-changes")
+                        case .legacy(let after):
+                            if after != nil {
+                                Button("从上次末尾继续") { model.resumeChanges() }
+                                    .buttonStyle(.borderedProminent).accessibilityIdentifier("resume-changes")
+                            }
+                            Text("旧进度记录了末尾位置。要复核更早插入的项目，可从头浏览。").font(.callout)
+                        case .unchanged: EmptyView()
+                        }
+                        Button("从头浏览") { model.restart() }.buttonStyle(.bordered)
+                    }
                 }.foregroundStyle(.white).environment(\.colorScheme, .dark)
             } else {
                 GeometryReader { geometry in
@@ -196,7 +219,7 @@ import Photos
         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
         #if os(macOS)
         .overlay {
-            ReviewMouse(token: token, canMark: model.canChangeMembership && !model.isPendingView,
+            ReviewMouse(model: model, token: token, canMark: model.canChangeMembership && !model.isPendingView,
                         enabled: zoom == 1 && model.canOperate && media.visible, perform: model.perform)
                 .help(model.isPendingView ? "右键下一张" : "左键标记待删除 · 右键下一张")
         }
@@ -270,19 +293,38 @@ import Photos
         #endif
         return HStack(spacing: 10) {
             Button { model.perform(.undo, token: token) } label: {
-                actionLabel("撤销", hint: hints[0], icon: "arrow.uturn.backward")
-            }.disabled(!model.hasUndo).accessibilityIdentifier("undo").help("撤销当前相簿最近一次标记或保留")
-            Button { model.perform(.mark, token: token) } label: {
-                actionLabel("待删除", hint: protected ? "收藏保护" : hints[1], icon: "tray.and.arrow.down")
-            }.disabled(!model.canChangeMembership).accessibilityIdentifier("mark")
-                .help(protected ? "系统爱心或临时收藏受保护" : "加入待删除相簿并继续，原件仍在图库中")
+                actionLabel(model.hasUndo ? "撤销 · \(model.undoCount)" : "撤销", hint: hints[0], icon: "arrow.uturn.backward")
+            }.id(token).disabled(!model.hasUndo || model.busy).accessibilityIdentifier("undo").help("撤销当前相簿最近一次标记或保留")
+            if model.preferences.repeatEnabled {
+                #if os(iOS)
+                PhoneMarkPress(model: model, token: token)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                #else
+                markButton(token, hint: protected ? "收藏保护" : "按住连续标记")
+                    .overlay {
+                        ReviewMouse(model: model, owner: .button, token: token, canMark: model.canChangeMembership,
+                                    enabled: model.canOperate && media.visible, perform: model.perform)
+                            .accessibilityHidden(true)
+                    }
+                #endif
+            } else {
+                markButton(token, hint: protected ? "收藏保护" : hints[1]).id(token)
+            }
             Button { model.perform(.keep, token: token) } label: {
                 actionLabel("保留", hint: hints[2], icon: "checkmark")
-            }.buttonStyle(.borderedProminent).disabled(model.current == nil).accessibilityIdentifier("keep")
+            }.id(token).buttonStyle(.borderedProminent).disabled(model.current == nil || model.busy).accessibilityIdentifier("keep")
                 .help("不加标记，继续下一张")
         }
-        .buttonStyle(.bordered).disabled(model.busy)
+        .buttonStyle(.bordered)
         .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 10).padding(.top, 2)
+    }
+
+    private func markButton(_ token: UUID, hint: String) -> some View {
+        Button { model.perform(.mark, token: token) } label: {
+            actionLabel("待删除", hint: hint, icon: "tray.and.arrow.down")
+        }
+        .disabled(!model.canChangeMembership).accessibilityIdentifier("mark")
+        .help(model.isProtected ? "系统爱心或临时收藏受保护" : "加入待删除相簿并继续")
     }
 
     private func pendingControls(_ token: UUID) -> some View {

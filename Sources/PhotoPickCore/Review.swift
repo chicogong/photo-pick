@@ -73,6 +73,16 @@ public struct Bookmark: Codable, Equatable {
     public let id: String
     public let index: Int
     public let completed: Bool
+    let finishedAt: Date?
+    let blocks: Data?
+
+    init(id: String, index: Int, completed: Bool, finishedAt: Date? = nil, blocks: Data? = nil) {
+        self.id = id
+        self.index = index
+        self.completed = completed
+        self.finishedAt = finishedAt
+        self.blocks = blocks
+    }
 
     public func start(resolved: Int?, count: Int) -> Int {
         if let resolved, (0..<count).contains(resolved) { return resolved + (completed ? 1 : 0) }

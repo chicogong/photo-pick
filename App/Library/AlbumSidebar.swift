@@ -46,6 +46,9 @@ import Photos
         .navigationTitle("相簿")
         .searchable(text: $search, prompt: "搜索相簿")
         .toolbar {
+            #if os(macOS)
+            SettingsLink { Label("设置", systemImage: "gearshape") }.help("打开筛选设置（⌘,）")
+            #endif
             Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }.help("重新读取系统分类、文件夹和相簿")
         }
         .onChange(of: model.selected?.id, initial: true) { _, id in
@@ -145,11 +148,14 @@ import Photos
         if pending { return model.pendingCount.formatted() }
         if temporary { return model.temporaryCount.formatted() }
         if model.selected?.id == id {
-            if model.finished { return "已看完" }
+            if model.finished {
+                if model.total == 0 { return "空相簿" }
+                return model.endUpdate.start == nil ? "已到末尾" : "有更新"
+            }
             return model.position > 1 ? "第 \(model.position.formatted()) 项" : nil
         }
         guard let saved = model.bookmarks[id] else { return nil }
-        if saved.completed { return "已看完" }
+        if saved.completed { return "已到末尾" }
         return saved.index > 0 ? "第 \((saved.index + 1).formatted()) 项" : nil
     }
 

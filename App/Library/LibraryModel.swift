@@ -19,12 +19,22 @@ import Observation
     private(set) var current: PHAsset?
     private(set) var position = 0
     private(set) var finished = false
+    private(set) var endUpdate: EndUpdate = .unchanged
+    private let completionCheck = CompletionCheck()
+    @ObservationIgnored private var checkpointTask: Task<Void, Never>?
+    @ObservationIgnored private var comparisonTask: Task<Void, Never>?
     private(set) var showsGrid = false
-    var protectFavorites = true
+    let preferences = ReviewPreferences()
+    let hold = HeldMarker()
+    var protectFavorites: Bool {
+        get { preferences.protectFavorites }
+        set { hold.cancel(); preferences.protectFavorites = newValue }
+    }
     var error: String?
     private(set) var assets: PHFetchResult<PHAsset>?
     private var members: PHFetchResult<PHAsset>?
-    private var last: Decision?
+    private var history: [Decision] = []
+    var undoCount: Int { history.count }
     private struct Decision {
         let asset: PHAsset
         let addedTo: String?
@@ -39,6 +49,7 @@ import Observation
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var gate = ReviewGate()
     @ObservationIgnored private var needsRefresh = false
+    @ObservationIgnored private var checkUndoMembers = false
 
     var total: Int { assets?.count ?? 0 }
     var pendingCount: Int { members?.count ?? 0 }
@@ -47,7 +58,7 @@ import Observation
     var temporaryCount: Int { savedMembers?.count ?? 0 }
     var isSaved: Bool { current.map { savedMembers?.contains($0) == true } ?? false }
     var isProtected: Bool { protectFavorites && (current?.isFavorite == true || isSaved) }
-    var hasUndo: Bool { last != nil }
+    var hasUndo: Bool { !history.isEmpty }
     var canOperate: Bool { authorized && pending != nil && !busy && error == nil && temporaryPrompt == nil }
     var canReview: Bool {
         canOperate && !showsGrid && media.visible && current.map { media.canReview($0) } == true
@@ -89,7 +100,10 @@ import Observation
     }
 
     private func resetBinding() {
+        hold.cancel()
         scan?.cancel()
+        comparisonTask?.cancel()
+        checkpointTask?.cancel()
         media.clear()
         showsGrid = false
         pending = nil
@@ -100,8 +114,9 @@ import Observation
         members = nil
         assets = nil
         current = nil
-        last = nil
+        history.removeAll()
         gate = ReviewGate()
+        checkUndoMembers = false
     }
 
     private func invalidDestination() {
@@ -165,6 +180,7 @@ import Observation
     }
 
     func toggleTemporary(token: UUID) {
+        hold.cancel()
         guard token == media.generation, canReview, !isPendingView, let current else { return }
         if temporary == nil { promptTemporary(token); return }
         change(current, adding: !isSaved, token: token, role: .temporary)
@@ -206,7 +222,7 @@ import Observation
             current = nil
             assets = nil
             showsGrid = false
-            last = nil
+            history.removeAll()
         }
         temporary = nil
         savedMembers = nil
@@ -216,16 +232,27 @@ import Observation
     }
 
     func select(_ node: AlbumNode) {
+        hold.cancel()
         guard canOperate, node.children == nil, selected?.id != node.id else { return }
         if isPendingView { showsGrid = false }
-        last = nil
+        history.removeAll()
         selected = node
         assets = node.fetchAssets()
         defaults.set(node.id, forKey: "lastSource")
-        seek(savedStart())
+        comparisonTask?.cancel()
+        if let bookmark = bookmarks[node.id], bookmark.completed, let assets {
+            scan?.cancel()
+            media.clear()
+            gate.show(nil)
+            current = nil
+            position = total
+            finished = true
+            compareCompletion(for: node.id, assets: assets)
+        } else { seek(savedStart()) }
     }
 
     func openPending(resume: Bool = false) {
+        hold.cancel()
         guard canOperate, let pending else { return }
         if !resume || pendingCount == 0 {
             showsGrid = true
@@ -236,6 +263,7 @@ import Observation
     }
 
     func openGrid() {
+        hold.cancel()
         guard canOperate, total > 0 || isPendingView else { return }
         showsGrid = true
         media.setVisible(false)
@@ -263,7 +291,6 @@ import Observation
         let index = assets.index(of: asset)
         guard index != NSNotFound, assets.object(at: index).localIdentifier == asset.localIdentifier else { return false }
         if current?.localIdentifier != asset.localIdentifier {
-            last = nil
             seek(index)
         }
         return true
@@ -322,6 +349,8 @@ import Observation
             eligible(assets.object(at: lower + offset))
         }
         if let next {
+            comparisonTask?.cancel()
+            endUpdate = .unchanged
             let index = lower + next
             let asset = assets.object(at: index)
             position = index + 1
@@ -345,24 +374,56 @@ import Observation
             current = nil
             position = total
             finished = true
-            if let anchor = assets.lastObject { save(anchor, index: total - 1, completed: true) }
+            endUpdate = .unchanged
+            if let source = selected?.id, let anchor = assets.lastObject {
+                captureCompletion(source: source, anchor: anchor, assets: assets)
+            }
         }
     }
 
-    func restart() { if canOperate { last = nil; seek(0) } }
+    private func captureCompletion(source: String, anchor: PHAsset, assets: PHFetchResult<PHAsset>) {
+        comparisonTask?.cancel()
+        checkpointTask?.cancel()
+        let marker = Bookmark(id: anchor.localIdentifier, index: assets.count - 1, completed: true, finishedAt: Date())
+        bookmarks.save(marker, in: source)
+        checkpointTask = Task(priority: .utility) { [weak self, completionCheck] in
+            guard let blocks = try? await completionCheck.capture(assets), !Task.isCancelled,
+                  let self, bookmarks[source] == marker else { return }
+            bookmarks.save(Bookmark(id: marker.id, index: marker.index, completed: true,
+                                    finishedAt: marker.finishedAt, blocks: blocks), in: source)
+        }
+    }
+
+    private func compareCompletion(for source: String, assets: PHFetchResult<PHAsset>) {
+        comparisonTask?.cancel()
+        endUpdate = .checking
+        let checkpoint = checkpointTask
+        comparisonTask = Task(priority: .utility) { [weak self, completionCheck] in
+            await checkpoint?.value
+            guard !Task.isCancelled, let marker = self?.bookmarks[source], marker.completed else { return }
+            let result = try? await completionCheck.compare(marker, with: assets)
+            guard !Task.isCancelled, let self, selected?.id == source, finished else { return }
+            endUpdate = result ?? .legacy(after: nil)
+        }
+    }
+
+    func resumeChanges() {
+        guard canOperate, finished, let start = endUpdate.start else { return }
+        seek(start)
+    }
+
+    func restart() { hold.cancel(); if canOperate { history.removeAll(); seek(0) } }
 
     func perform(_ action: ReviewAction, token: UUID) {
+        hold.cancel()
         guard canOperate, !showsGrid, media.visible, token == media.generation else { return }
         switch action {
         case .grid: openGrid()
         case .mark:
-            guard !isPendingView, canChangeMembership, let current else { return }
-            gate.loaded(current.localIdentifier)
-            guard let id = gate.begin() else { return }
-            change(current, adding: true, token: token, gateID: id)
+            _ = mark(token: token)
         case .keep:
             guard let current else { return }
-            if !isPendingView { last = Decision(asset: current, addedTo: nil) }
+            if !isPendingView { record(current, addedTo: nil) }
             seek(position)
         case .next:
             if current != nil { seek(position) }
@@ -370,35 +431,51 @@ import Observation
             guard finished || current != nil else { return }
             seek(finished ? total - 1 : position - 2, step: -1)
         case .undo:
-            guard let last else { return }
+            guard let last = history.last else { return }
             if let albumID = last.addedTo {
                 guard pending?.localIdentifier == albumID else { return }
-                change(last.asset, adding: false, token: token)
+                change(last.asset, adding: false, token: token, undoing: true)
             } else {
-                self.last = nil
+                history.removeLast()
                 let i = assets?.index(of: last.asset) ?? NSNotFound
                 if i != NSNotFound { seek(i) }
             }
         }
     }
 
+    private func record(_ asset: PHAsset, addedTo album: String?) {
+        if history.count == 20 { history.removeFirst() }
+        history.append(Decision(asset: asset, addedTo: album))
+    }
+
+    func mark(token: UUID, holdID: UUID? = nil) -> Bool {
+        guard token == media.generation, !isPendingView, canChangeMembership, let current else { return false }
+        gate.loaded(current.localIdentifier)
+        guard let id = gate.begin() else { return false }
+        change(current, adding: true, token: token, gateID: id, holdID: holdID)
+        return true
+    }
+
     func removeCurrent(token: UUID) {
+        hold.cancel()
         guard token == media.generation, isPendingView, canChangeMembership, let current else { return }
         change(current, adding: false, token: token)
     }
 
     private func change(_ asset: PHAsset, adding: Bool, token: UUID, gateID: String? = nil,
-                        role: ManagedAlbum = .pending) {
+                        role: ManagedAlbum = .pending, undoing: Bool = false, holdID: UUID? = nil) {
         guard let albumID = (role == .pending ? pending : temporary)?.localIdentifier else { return }
         // Lock synchronously, before yielding to PhotoKit or another key event.
         busy = true
         scan?.cancel()
         scan = nil
         Task {
+            var nextForHold: UUID?
             defer {
                 busy = false
                 if let gateID { gate.finish(gateID) }
                 if needsRefresh { needsRefresh = false; reconcile() }
+                if let holdID { hold.afterWrite(id: holdID, next: nextForHold, on: self) }
             }
             guard media.visible, token == media.generation else { return }
             let checksRevision = adding || isPendingView || role == .temporary
@@ -409,6 +486,7 @@ import Observation
                     temporaryID: protects ? temporary?.localIdentifier : nil)
                 // Check the UI generation again after the off-main preflight and before submission.
                 guard media.visible, media.generation == token, authorized,
+                      holdID == nil || (hold.id == holdID && preferences.repeatEnabled),
                       (role == .pending ? pending : temporary)?.localIdentifier == albumID else { return }
                 try await library.performChanges {
                     let request = PHAssetCollectionChangeRequest(for: album)
@@ -424,26 +502,34 @@ import Observation
                 if role == .temporary {
                     savedMembers = verified
                     if isTemporaryView, let selected {
-                        last = nil
+                        history.removeAll()
                         assets = selected.fetchAssets()
                         seek(max(0, min(position - 1, total - 1)))
                     }
                     return
                 }
                 members = verified
-                last = adding ? Decision(asset: fresh, addedTo: albumID) : nil
+                if adding { record(fresh, addedTo: albumID) }
+                else if undoing {
+                    if history.last?.asset.localIdentifier == fresh.localIdentifier { history.removeLast() }
+                }
+                else { history.removeAll() }
                 if isPendingView, let selected {
                     assets = selected.fetchAssets()
                     if total == 0 { showsGrid = true }
                     seek(max(0, min(position - 1, total - 1)))
                 } else if let assets {
                     let anchor = currentIndex(of: fresh, in: assets)
-                    if anchor != NSNotFound { seek(anchor + (adding ? 1 : 0)) }
+                    if anchor != NSNotFound {
+                        seek(anchor + (adding ? 1 : 0))
+                        if adding, current != nil, media.generation != token { nextForHold = media.generation }
+                    }
                 }
             } catch MembershipProblem.destination(let invalidRole) {
                 if invalidRole == .pending { invalidDestination() } else { invalidTemporary() }
             } catch {
                 needsRefresh = true
+                if undoing { checkUndoMembers = true }
                 self.error = error.localizedDescription
             }
         }
@@ -457,10 +543,14 @@ import Observation
         refreshAccess()
         guard authorized, let pending else { return }
         let changed = assets.flatMap { change.changeDetails(for: $0) }
+        let memberChange = members.flatMap { change.changeDetails(for: $0) }
+        if let memberChange, !memberChange.hasIncrementalChanges || memberChange.removedIndexes?.isEmpty == false {
+            checkUndoMembers = true
+        }
         guard changed != nil || change.changeDetails(for: pending) != nil ||
                 temporary.flatMap({ change.changeDetails(for: $0) }) != nil ||
                 savedMembers.flatMap({ change.changeDetails(for: $0) }) != nil ||
-                members.flatMap({ change.changeDetails(for: $0) }) != nil ||
+                memberChange != nil ||
                 selected?.collection.flatMap({ change.changeDetails(for: $0) }) != nil else { return }
         if busy { needsRefresh = true; return }
         reconcile(source: changed?.fetchResultAfterChanges ?? assets)
@@ -476,21 +566,32 @@ import Observation
         // The bound collection remains the same after a membership-only change.
         // Keep the navigation tree's observed identity stable.
         members = PHAsset.fetchAssets(in: album, options: nil)
-        if let last, last.addedTo != nil, members?.contains(last.asset) == false { self.last = nil }
+        // An external unmark invalidates that decision, not the other nineteen.
+        if checkUndoMembers {
+            checkUndoMembers = false
+            let retained = history.filter { $0.addedTo == nil || members?.contains($0.asset) == true }
+            if retained.count != history.count { history = retained }
+        }
         if let source = selected.collection,
            PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [source.localIdentifier], options: nil).count == 0 {
             refreshAlbums()
             media.clear()
             current = nil
             self.selected = nil
-            last = nil
+            history.removeAll()
             scan?.cancel()
             error = "原相簿已不可用，请重新选择。"
             return
         }
         let result = updated ?? selected.fetchAssets()
         assets = result
-        guard let current else { seek(savedStart()); return }
+        guard let current else {
+            if finished, bookmarks[selected.id]?.completed == true {
+                position = total
+                compareCompletion(for: selected.id, assets: result)
+            } else { seek(savedStart()) }
+            return
+        }
         let index = currentIndex(of: current, in: result)
         if index == NSNotFound { seek(max(0, position - 1)) }
         else if !isPendingView && members?.contains(current) == true { seek(index + 1) }
@@ -544,7 +645,7 @@ extension LibraryModel {
                 if (0..<selection.count).contains(where: { verified.contains(selection.object(at: $0)) }) {
                     error = "部分项目仍在待删除相簿，请核对。"
                 }
-                last = nil
+                history.removeAll()
             } catch { self.error = error.localizedDescription }
         }
     }

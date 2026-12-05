@@ -28,6 +28,7 @@ struct ReviewKeyboard: NSViewRepresentable {
         var gridPull: (Double, Bool) -> Void = { _, _ in }
         private var gesture = PageGesture()
         private var wheel = WheelTurn()
+        private var heldDCode: UInt16?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -36,19 +37,25 @@ struct ReviewKeyboard: NSViewRepresentable {
             NotificationCenter.default.removeObserver(self)
             cancelFn()
             guard let window else { return }
-            NotificationCenter.default.addObserver(self, selector: #selector(cancelFn), name: NSWindow.didResignKeyNotification, object: window)
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .systemDefined, .scrollWheel]) { [weak self] event in
+            NotificationCenter.default.addObserver(self, selector: #selector(lostFocus), name: NSWindow.didResignKeyNotification, object: window)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown, .systemDefined, .scrollWheel]) { [weak self] event in
                 let handled = MainActor.assumeIsolated { self?.handle(event) == true }
                 return handled ? nil : event
             }
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil { cancelFn() }
+            if newWindow == nil { lostFocus() }
             super.viewWillMove(toWindow: newWindow)
         }
 
-        @objc private func cancelFn() {
+        @objc private func lostFocus() {
+            heldDCode = nil
+            model?.hold.cancel()
+            cancelFn()
+        }
+
+        private func cancelFn() {
             fn.cancel()
             if gesture.gridProgress > 0 { gridPull(0, true) }
             gesture = PageGesture()
@@ -82,6 +89,18 @@ struct ReviewKeyboard: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> Bool {
+            // A release must be handled even during the previous PhotoKit write.
+            if let model, event.type == .keyUp, event.keyCode == heldDCode {
+                heldDCode = nil
+                if NSApp.isActive, window?.isKeyWindow == true,
+                   window?.attachedSheet == nil, NSApp.modalWindow == nil {
+                    model.hold.release(.keyboard, on: model)
+                } else { model.hold.cancel(.keyboard) }
+                return true
+            }
+            if event.type == .keyDown && event.keyCode == heldDCode && event.isARepeat { return true }
+            if event.type == .keyDown || event.type == .flagsChanged || event.type == .leftMouseDown ||
+                event.type == .rightMouseDown || event.type == .scrollWheel { model?.hold.cancel() }
             if event.type == .leftMouseDown, let window, event.window === window,
                bounds.contains(convert(event.locationInWindow, from: nil)) {
                 // Clicking to leave the search field must not also mark the photo.
@@ -123,7 +142,11 @@ struct ReviewKeyboard: NSViewRepresentable {
             switch key {
             case "k": if ready && !event.isARepeat && model.isPendingView { model.removeCurrent(token: token) }
             case "t": if !event.isARepeat { model.toggleTemporary(token: token) }
-            case "d": if ready && !event.isARepeat { model.perform(.mark, token: token) }
+            case "d":
+                if ready && !event.isARepeat {
+                    if model.hold.begin(.keyboard, token: token, on: model) { heldDCode = event.keyCode }
+                    else { model.perform(.mark, token: token) }
+                }
             case " ": if !event.isARepeat { model.perform(.keep, token: token) }
             case "p": if !event.isARepeat { model.media.togglePlayback() }
             case "m": if !event.isARepeat && model.media.player != nil { model.media.toggleMute() }

@@ -135,6 +135,34 @@ import XCTest
         XCTAssertEqual(pendingIDs(), expected)
         XCTAssertTrue(savedIDs().isEmpty)
         XCTAssertEqual(inventory(), before)
+        // The last 20 decisions include two keeps. Undo each by asset identity.
+        XCTAssertEqual(model.undoCount, 20)
+        for index in (80..<100).reversed() {
+            let asset = targets[index]
+            model.perform(.undo, token: model.media.generation)
+            try await waitFor({ !model.busy }, on: model)
+            XCTAssertEqual(model.undoCount, index - 80)
+            XCTAssertEqual(model.current?.localIdentifier, asset.localIdentifier)
+            expected.remove(asset.localIdentifier)
+            XCTAssertEqual(pendingIDs(), expected)
+        }
+        model.perform(.undo, token: model.media.generation)
+        XCTAssertFalse(model.busy)
+        for index in 80..<100 {
+            let asset = targets[index]
+            model.openGrid()
+            XCTAssertTrue(model.jump(to: asset, in: "all"))
+            model.closeGrid()
+            model.media.setVisible(true)
+            try await waitFor({ model.canChangeMembership }, on: model)
+            if index % 10 == 0 { model.perform(.keep, token: model.media.generation) }
+            else {
+                model.perform(.mark, token: model.media.generation)
+                try await waitFor({ !model.busy }, on: model)
+                expected.insert(asset.localIdentifier)
+            }
+        }
+        XCTAssertEqual(pendingIDs(), expected)
         // A pending batch is all-or-nothing when a selected reference is stale.
         model.openPending()
         let pend = try XCTUnwrap(model.assets)
