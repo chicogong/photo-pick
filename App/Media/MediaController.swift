@@ -58,7 +58,7 @@ typealias PlatformImage = UIImage
         for item in window where previews[PreviewKey(item)] == nil {
             let small = ThumbnailPreview()
             previews[PreviewKey(item)] = small
-            small.load(item, size: 384) { [weak self] key, image in
+            small.load(item, size: 560) { [weak self] key, image in
                 guard let self, self.displayed == key, self.image == nil else { return }
                 self.image = image
             }

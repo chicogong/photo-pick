@@ -12,7 +12,9 @@ app="${BUILD_FOLDER:-DerivedData/local}/PhotoPick.app"
 content="$app/Contents"
 icons=DerivedData/local/PhotoPick.iconset
 mkdir -p "$content/MacOS" "$content/Resources" "$icons"
-swiftc -swift-version 5 -O -sdk "$sdk" -target "$(uname -m)-apple-macosx14.0" \
+flags=(-swift-version 5)
+if [[ "$sdk" == *MacOSX26* ]]; then flags+=(-D LEGACY_PHOTOS_SDK); fi
+swiftc "${flags[@]}" -O -sdk "$sdk" -target "$(uname -m)-apple-macosx14.0" \
   App/*.swift App/*/*.swift Sources/PhotoPickCore/*.swift -o "$content/MacOS/PhotoPick"
 cp App/Assets.xcassets/AppIcon.appiconset/icon_*.png "$icons/"
 iconutil -c icns "$icons" -o "$content/Resources/PhotoPick.icns"

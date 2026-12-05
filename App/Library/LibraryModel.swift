@@ -138,7 +138,7 @@ import Photos
             bindTemporary(bound)
         }
         if saved == temporary?.localIdentifier { openTemporary() }
-        else if saved == album.localIdentifier { openPending() }
+        else if saved == album.localIdentifier { openPending(resume: true) }
         else { select(catalog.find(saved) ?? .all) }
     }
 
@@ -234,6 +234,7 @@ import Photos
 
     func select(_ node: AlbumNode) {
         guard canOperate, node.children == nil, selected?.id != node.id else { return }
+        if isPendingView { showsGrid = false }
         last = nil
         selected = node
         assets = node.fetchAssets()
@@ -241,12 +242,18 @@ import Photos
         seek(savedStart())
     }
 
-    func openPending() {
-        if let pending { select(AlbumNode(id: pending.localIdentifier, title: "待删除", collection: pending)) }
+    func openPending(resume: Bool = false) {
+        guard canOperate, let pending else { return }
+        if !resume || pendingCount == 0 {
+            showsGrid = true
+            media.setVisible(false)
+            media.clear()
+        }
+        select(AlbumNode(id: pending.localIdentifier, title: "待删除", collection: pending))
     }
 
     func openGrid() {
-        guard canOperate, total > 0 else { return }
+        guard canOperate, total > 0 || isPendingView else { return }
         showsGrid = true
         media.setVisible(false)
         media.clear()
@@ -364,7 +371,7 @@ import Photos
             change(current, adding: true, token: token, gateID: id)
         case .keep:
             guard let current else { return }
-            last = Decision(asset: current, addedTo: nil)
+            if !isPendingView { last = Decision(asset: current, addedTo: nil) }
             seek(position)
         case .next:
             if current != nil { seek(position) }
@@ -409,7 +416,7 @@ import Photos
             }
             let id = asset.localIdentifier
             guard let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-                  (!(adding || role == .temporary) || fresh.modificationDate == asset.modificationDate),
+                  (!(adding || isPendingView || role == .temporary) || fresh.modificationDate == asset.modificationDate),
                   !(role == .pending && adding && protectFavorites && fresh.isFavorite),
                   PHAsset.fetchAssets(in: album, options: nil).contains(fresh) != adding else {
                 needsRefresh = true
@@ -456,6 +463,7 @@ import Photos
                 last = adding ? Decision(asset: fresh, addedTo: albumID) : nil
                 if isPendingView, let selected {
                     assets = selected.fetchAssets()
+                    if total == 0 { showsGrid = true }
                     seek(max(0, min(position - 1, total - 1)))
                 } else if let assets {
                     let anchor = assets.index(of: fresh)
@@ -519,6 +527,49 @@ import Photos
                 if !showsGrid { updateNeighbors(result, index: index) }
                 save(fresh, index: index, completed: false)
             }
+        }
+    }
+}
+
+
+// All grid writes are explicit cancellations, never additions. Only identities
+// chosen from rendered previews are accepted. An unrelated new member stays put.
+extension LibraryModel {
+    func restoreBatch(_ keys: Set<PreviewKey>, source: String, token: UUID) {
+        guard canOperate, isPendingView, showsGrid, !keys.isEmpty,
+              source == pending?.localIdentifier, token == media.generation else { return }
+        busy = true
+        Task {
+            defer {
+                busy = false
+                needsRefresh = false
+                reconcile()
+            }
+            guard token == media.generation, showsGrid, let album = destination(source) else { return }
+            let selection = PHAsset.fetchAssets(withLocalIdentifiers: keys.map(\.identifier), options: nil)
+            let snapshot = PHAsset.fetchAssets(in: album, options: nil)
+            guard selection.count == keys.count,
+                  (0..<selection.count).allSatisfy({ index in
+                      let asset = selection.object(at: index)
+                      return keys.contains(PreviewKey(asset)) && snapshot.contains(asset)
+                  }) else {
+                error = "所选项目已变化，未取消标记。请重新核对。"
+                return
+            }
+            do {
+                try await library.performChanges {
+                    PHAssetCollectionChangeRequest(for: album)?.removeAssets(selection)
+                }
+                guard token == media.generation, let latest = destination(source) else {
+                    error = "相簿已变化，请在「照片」中核对标记。"
+                    return
+                }
+                let verified = PHAsset.fetchAssets(in: latest, options: nil)
+                if (0..<selection.count).contains(where: { verified.contains(selection.object(at: $0)) }) {
+                    error = "部分项目仍在待删除相簿，请核对。"
+                }
+                last = nil
+            } catch { self.error = error.localizedDescription }
         }
     }
 }

@@ -1,37 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>PhotoPick</title>
   <defs>
-    <linearGradient id="sea" x2=".68" y2="1">
-      <stop stop-color="#25bfae"/>
-      <stop offset=".52" stop-color="#047d85"/>
-      <stop offset="1" stop-color="#074263"/>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="225"/></clipPath>
+    <linearGradient id="sky" x1=".12" y1="0" x2=".77" y2="1">
+      <stop stop-color="#7ddff5"/>
+      <stop offset=".52" stop-color="#88a9f4"/>
+      <stop offset="1" stop-color="#d6a4fc"/>
     </linearGradient>
-    <linearGradient id="rim" x2=".2" y2="1">
-      <stop stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#b6f2ed"/>
-    </linearGradient>
-    <linearGradient id="sun" x2=".35" y2="1">
-      <stop stop-color="#fff0ab"/>
-      <stop offset="1" stop-color="#ffc261"/>
-    </linearGradient>
-    <linearGradient id="ridge" x2=".75" y2=".15">
-      <stop stop-color="#85eadd"/>
-      <stop offset=".45" stop-color="#f4fffc"/>
-      <stop offset="1" stop-color="#ffffff"/>
-    </linearGradient>
-    <filter id="shadow" x="-.2" y="-.2" width="1.4" height="1.5">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
-      <feOffset dy="16"/>
-      <feComponentTransfer><feFuncA type="linear" slope=".22"/></feComponentTransfer>
+    <radialGradient id="mint" cx="0" cy=".16" r=".59">
+      <stop stop-color="#9dfac4"/><stop offset="1" stop-color="#9dfac4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="peach" cx=".09" cy=".96" r=".68">
+      <stop stop-color="#ffd091"/><stop offset=".48" stop-color="#ffafd3" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#ffb3ce" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="depth" x="-.2" y="-.2" width="1.4" height="1.5">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
+      <feOffset dy="7"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".12"/></feComponentTransfer>
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
-  <rect width="1024" height="1024" rx="225" fill="url(#sea)"/>
-  <g filter="url(#shadow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path stroke="url(#rim)" stroke-width="68"
-          d="M743 271 Q717 248 671 248 H313 Q209 248 209 352 V675 Q209 779 313 779 H671 Q775 779 775 675 V546"/>
-    <circle cx="502" cy="411" r="64" fill="url(#sun)"/>
-    <path stroke="url(#ridge)" stroke-width="78"
-          d="M211 641 L347 505 L496 654 L834 353"/>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="url(#sky)"/>
+    <rect width="1024" height="1024" fill="url(#mint)"/>
+    <rect width="1024" height="1024" fill="url(#peach)"/>
+  </g>
+  <g transform="scale(.976) translate(-98 -98)" filter="url(#depth)"
+     stroke="white" stroke-width="30" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g id="stack">
+      <path id="back" d="M384 746 L340 767 Q309 784 338 806 L521 928 Q544 945 570 935 L796 854 Q825 836 799 815 L777 799"/>
+      <path d="M454 601 L345 654 Q313 671 341 695 L540 832 Q560 847 588 837 L798 760 Q829 745 805 720 L765 693"/>
+    </g>
+    <path d="M762 403 L470 458 Q428 467 439 507 L506 705 Q516 736 551 729 L883 667 Q920 659 907 623 L860 510"/>
+    <path stroke="none" fill="white" opacity=".73" d="M502 687 L578 592 Q605 561 643 580 L724 628 L748 604 Q767 583 795 600 L889 656 L543 726 Q516 731 502 687"/>
+    <circle fill="white" stroke="none" cx="716" cy="535" r="30"/>
+    <circle cx="855" cy="416" r="90" stroke-width="25"/>
+    <path stroke-width="23" d="M819 418 L846 444 L894 394"/>
+    <g fill="white" stroke-width="7">
+      <path d="M342 377 Q351 426 399 434 Q352 443 342 491 Q332 443 286 434 Q334 425 342 377Z"/>
+      <path id="smallStar" d="M434 302 Q441 335 473 342 Q441 349 434 382 Q427 349 395 342 Q427 335 434 302Z"/>
+    </g>
   </g>
 </svg>

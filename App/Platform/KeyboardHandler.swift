@@ -106,6 +106,7 @@ struct ReviewKeyboard: NSViewRepresentable {
             }
             guard mods.isEmpty else { return false }
             switch key {
+            case "k": if ready && !event.isARepeat && model.isPendingView { model.removeCurrent(token: token) }
             case "t": if !event.isARepeat { model.toggleTemporary(token: token) }
             case "d": if ready && !event.isARepeat { model.perform(.mark, token: token) }
             case " ": if !event.isARepeat { model.perform(.keep, token: token) }

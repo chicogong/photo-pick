@@ -118,6 +118,36 @@ import XCTest
         XCTAssertEqual(pendingIDs(), expected)
         XCTAssertTrue(savedIDs().isEmpty)
         XCTAssertEqual(inventory(), before)
+        // A pending batch is all-or-nothing when a selected reference is stale.
+        model.openPending()
+        let pend = try XCTUnwrap(model.assets)
+        let restored = [pend.object(at: 2), pend.object(at: 87)]
+        let keys = Set(restored.map(PreviewKey.init))
+        let outside = try XCTUnwrap(targets.first { !expected.contains($0.localIdentifier) })
+        let source = album.localIdentifier
+        let generation = model.media.generation
+        model.restoreBatch(keys, source: "all", token: generation)
+        XCTAssertFalse(model.busy)
+        model.restoreBatch(keys, source: source, token: UUID())
+        XCTAssertFalse(model.busy)
+        model.restoreBatch(keys.union([PreviewKey(outside)]), source: source, token: generation)
+        for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(pendingIDs(), expected)
+        model.error = nil
+        model.restoreBatch(keys, source: source, token: model.media.generation)
+        try await waitFor({ !model.busy }, on: model)
+        expected.subtract(restored.map(\.localIdentifier))
+        XCTAssertEqual(pendingIDs(), expected)
+        XCTAssertEqual(inventory(), before)
+        XCTAssertTrue(savedIDs().isEmpty)
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            let details = AssetDetails.read(restored[0])
+            XCTAssertNotNil(details.filename)
+            XCTAssertNotNil(details.size)
+        }
+        #endif
         elapsed.sort()
         print("Simulator mark and readback (10ms polling): p50=\(Int(elapsed[49]))ms p95=\(Int(elapsed[94]))ms")
     }

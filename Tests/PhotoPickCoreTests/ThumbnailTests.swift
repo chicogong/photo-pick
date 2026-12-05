@@ -1,26 +1,44 @@
+import Foundation
 import XCTest
 @testable import PhotoPickCore
 
 final class ThumbnailTests: XCTestCase {
-    func testLargeAlbumHasNoGapsOrOverlappingPages() {
-        let pages = ThumbnailPages(count: 100_000)
-        var next = 0
-        for page in 0...pages.lastPage {
-            let range = pages.range(on: page)
-            XCTAssertEqual(range.lowerBound, next)
-            XCTAssertLessThanOrEqual(range.count, 180)
-            XCTAssertEqual(pages.page(containing: range.upperBound - 1), page)
-            next = range.upperBound
+    func testLargeGridHasNoGapsAfterResize() {
+        for columns in [3, 5, 11, 27] {
+            let rows = GridRows(count: 100_000, columns: columns)
+            var next = 0
+            for row in 0..<rows.rowCount {
+                let range = rows.indices(in: row)
+                XCTAssertEqual(range.lowerBound, next)
+                XCTAssertLessThanOrEqual(range.count, columns)
+                XCTAssertEqual(rows.row(containing: range.upperBound - 1), row)
+                next = range.upperBound
+            }
+            XCTAssertEqual(next, 100_000)
         }
-        XCTAssertEqual(next, 100_000)
     }
 
-    func testEmptyAlbumAndShrinkingPage() {
-        XCTAssertTrue(ThumbnailPages(count: 0).range(on: 5).isEmpty)
-        let pages = ThumbnailPages(count: 181)
-        XCTAssertEqual(pages.range(on: -1), 0..<180)
-        XCTAssertEqual(pages.range(on: 999), 180..<181)
-        XCTAssertEqual(pages.page(containing: 179), 0)
-        XCTAssertEqual(pages.page(containing: 180), 1)
+    func testEmptyAlbumAndShrinkingGrid() {
+        XCTAssertEqual(GridRows(count: 0, columns: 0).rowCount, 0)
+        let rows = GridRows(count: 181, columns: 4)
+        XCTAssertEqual(rows.row(containing: -1), 0)
+        XCTAssertEqual(rows.row(containing: 999), 45)
+        XCTAssertEqual(rows.indices(in: 45), 180..<181)
+        XCTAssertTrue(rows.indices(in: 46).isEmpty)
+    }
+
+    func testPreviewRegionsNeverOverlap() {
+        for width in [320.0, 390, 545, 560, 820, 1200, 3200] {
+            for height in [190.0, 720, 1440] {
+                let size = CGSize(width: width, height: height)
+                let layout = PreviewLayout(size: size, previews: true)
+                XCTAssertLessThanOrEqual(layout.previewWidth * 2, width)
+                XCTAssertLessThanOrEqual(layout.side * 2, width * 0.41)
+                XCTAssertLessThanOrEqual(layout.previewHeight, height)
+                if layout.strip > 0 { XCTAssertEqual(layout.side, 0) }
+                let zoomed = PreviewLayout(size: size, previews: false)
+                XCTAssertEqual(zoomed.strip + zoomed.side, 0)
+            }
+        }
     }
 }

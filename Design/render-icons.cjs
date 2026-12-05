@@ -26,7 +26,15 @@ for (const item of manifest.images) {
     execFileSync('magick', [file, '-alpha', 'off', '-strip', 'PNG24:' + file])
   } else if (item.idiom === 'mac') {
     const width = parseInt(item.size) * parseInt(item.scale)
-    const padded = svg.replace('0 0 1024 1024', '-122 -122 1268 1268')
+    let padded = svg.replace('0 0 1024 1024', '-122 -122 1268 1268')
+    // Keep the photo and check legible at menu / Finder sizes.
+    if (width <= 64) {
+      padded = padded.replace(/<path id="(?:back|smallStar)"[^>]*\/>/g, '')
+        .replace('scale(.976) translate(-98 -98)', 'translate(512 512) scale(1.15) translate(-627 -570)')
+        .replace('stroke-width="30"', 'stroke-width="42"')
+        .replace('stroke-width="25"', 'stroke-width="32"')
+        .replace('stroke-width="23"', 'stroke-width="30"')
+    }
     render(icons + item.filename, padded, width)
   }
 }

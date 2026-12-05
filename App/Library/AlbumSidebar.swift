@@ -46,7 +46,7 @@ import Photos
         .navigationTitle("相簿")
         .searchable(text: $search, prompt: "搜索相簿")
         .toolbar {
-            Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }
+            Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }.help("重新读取系统分类、文件夹和相簿")
         }
         .onChange(of: model.selected?.id, initial: true) { _, id in
             if let id, let path = ancestors(of: id, in: model.catalog.folders) { expanded.formUnion(path) }
@@ -63,6 +63,9 @@ import Photos
         return Button {
             if folder {
                 if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+            } else if pending {
+                model.openPending()
+                column = .detail
             } else if temporary {
                 model.openTemporary()
                 if model.isTemporaryView { column = .detail }
@@ -91,6 +94,7 @@ import Photos
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!folder && model.busy)
+        .help(folder ? (open ? "收起文件夹" : "展开文件夹") : (pending ? "复核待删除项目，可单张或批量取消标记" : entry.title))
         .accessibilityIdentifier(pending ? "pending" : (temporary ? "temporary" : entry.id))
         .accessibilityValue(folder ? (open ? "已展开" : "已折叠") : "")
         .listRowInsets(EdgeInsets())

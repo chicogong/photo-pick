@@ -20,7 +20,9 @@ import Photos
             } else if model.selected != nil {
                 header
                 stage(token)
-                controls(token).id(token)
+                if let asset = model.current { AssetInfoBar(asset: asset).id(PreviewKey(asset)) }
+                if model.isPendingView { pendingControls(token).id(token) }
+                else { controls(token).id(token) }
             } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.stack") }
         }
         .navigationTitle(model.selected?.title ?? "PhotoPick")
@@ -64,7 +66,7 @@ import Photos
                 }.foregroundStyle(.secondary).layoutPriority(-1)
             }
             if model.current?.isFavorite == true {
-                Image(systemName: "heart.fill").foregroundStyle(.pink).accessibilityLabel("收藏")
+                Image(systemName: "heart.fill").foregroundStyle(.pink).accessibilityLabel("系统收藏").help("已在苹果「照片」中点亮爱心")
             }
             Spacer(minLength: 0)
             #if os(macOS)
@@ -88,16 +90,28 @@ import Photos
                 .accessibilityIdentifier("save")
                 .help(model.isSaved ? "移出临时收藏（T）" : "加入临时收藏（T）")
             }
-            Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
-                .accessibilityElement(children: .ignore)
+            if !model.isPendingView {
+                Button { model.openPending() } label: {
+                    Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
+                        .frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(!model.canOperate)
                 .accessibilityLabel("待删除 \(model.pendingCount)").accessibilityIdentifier("count")
-            Button { model.protectFavorites.toggle() } label: {
-                Image(systemName: model.protectFavorites ? "lock.shield" : "lock.open")
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .disabled(model.busy).buttonStyle(.plain)
-            .accessibilityLabel(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
-            .help(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
+                .help("打开待删除相簿，复核或取消标记")
+                Button { model.protectFavorites.toggle() } label: {
+                    Label(model.protectFavorites ? "收藏保护" : "保护已关",
+                          systemImage: model.protectFavorites ? "lock.shield" : "lock.open")
+                        #if os(iOS)
+                        .labelStyle(.iconOnly)
+                        #endif
+                        .foregroundStyle(model.protectFavorites ? accent : Color.orange)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.disabled(model.busy).buttonStyle(.plain)
+                .accessibilityLabel(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
+                .help(model.protectFavorites
+                      ? "收藏保护已开启。系统爱心和已绑定的临时收藏不能标记为待删除。点此关闭。"
+                      : "收藏保护已关闭。点此保护系统爱心和已绑定的临时收藏。")
+            } else { PhotosGuideButton() }
         }
         .font(.subheadline).lineLimit(1).padding(.horizontal, 16)
     }
@@ -122,10 +136,10 @@ import Photos
             } else {
                 GeometryReader { geometry in
                     let size = geometry.size
-                    let compact = size.width < 560 && size.height > size.width
                     let previews = zoom == 1 && model.total > 1
-                    let side = previews && !compact ? min(220, size.width * 0.145) : 0
-                    let strip: CGFloat = previews && compact ? 62 : 0
+                    let layout = PreviewLayout(size: size, previews: previews)
+                    let side = layout.side
+                    let strip = layout.strip
                     ZStack {
                         canvas(token)
                             .frame(width: size.width - 2 * side, height: size.height - strip)
@@ -133,13 +147,13 @@ import Photos
                         if previews {
                             HStack(spacing: 0) {
                                 neighbor(media.previous, action: .previous, token: token)
-                                    .frame(width: compact ? 96 : side)
+                                    .frame(width: layout.previewWidth)
                                 Spacer(minLength: 0)
                                 neighbor(media.next, action: .next, token: token)
-                                    .frame(width: compact ? 96 : side)
+                                    .frame(width: layout.previewWidth)
                             }
-                            .frame(height: compact ? strip : min(340, size.height * 0.58))
-                            .offset(y: compact ? (size.height - strip) / 2 : 0)
+                            .frame(height: layout.previewHeight)
+                            .offset(y: strip > 0 ? (size.height - strip) / 2 : 0)
                         }
                     }
                     .frame(width: size.width, height: size.height)
@@ -225,10 +239,10 @@ import Photos
                 HStack(spacing: 0) {
                     Button { media.togglePlayback() } label: {
                         Image(systemName: media.paused ? "play.fill" : "pause.fill").frame(width: 44, height: 44)
-                    }.accessibilityLabel(media.paused ? "播放" : "暂停")
+                    }.accessibilityLabel(media.paused ? "播放" : "暂停").help(media.paused ? "继续播放（P）" : "暂停播放（P）")
                     Button { media.toggleMute() } label: {
                         Image(systemName: media.muted ? "speaker.slash" : "speaker.wave.2").frame(width: 44, height: 44)
-                    }.accessibilityLabel(media.muted ? "打开声音" : "静音")
+                    }.accessibilityLabel(media.muted ? "打开声音" : "静音").help(media.muted ? "打开声音（M）" : "静音（M）")
                 }.buttonStyle(.plain).foregroundStyle(.white).background(.black.opacity(0.55), in: Capsule()).padding(12)
             }
         }
@@ -260,8 +274,7 @@ import Photos
     }
 
     private func controls(_ token: UUID) -> some View {
-        let reviewing = model.isPendingView
-        let protected = !reviewing && model.isProtected
+        let protected = model.isProtected
         #if os(macOS)
         let hints = ["⌘ Z", "主图左键 · Fn / D", "空格 · 右键翻页"]
         #else
@@ -270,21 +283,36 @@ import Photos
         return HStack(spacing: 10) {
             Button { model.perform(.undo, token: token) } label: {
                 actionLabel("撤销", hint: hints[0], icon: "arrow.uturn.backward")
-            }.disabled(!model.hasUndo).accessibilityIdentifier("undo")
-            Button {
-                if reviewing { model.removeCurrent(token: token) }
-                else { model.perform(.mark, token: token) }
-            } label: {
-                actionLabel(reviewing ? "移出" : "待删除",
-                            hint: reviewing ? "仅移出相簿" : (protected ? "收藏保护" : hints[1]),
-                            icon: reviewing ? "tray.and.arrow.up" : "tray.and.arrow.down")
+            }.disabled(!model.hasUndo).accessibilityIdentifier("undo").help("撤销当前相簿最近一次标记或保留")
+            Button { model.perform(.mark, token: token) } label: {
+                actionLabel("待删除", hint: protected ? "收藏保护" : hints[1], icon: "tray.and.arrow.down")
             }.disabled(!model.canChangeMembership).accessibilityIdentifier("mark")
+                .help(protected ? "系统爱心或临时收藏受保护" : "加入待删除相簿并继续，原件仍在图库中")
             Button { model.perform(.keep, token: token) } label: {
-                actionLabel(reviewing ? "下一张" : "保留", hint: hints[2], icon: reviewing ? "arrow.right" : "checkmark")
+                actionLabel("保留", hint: hints[2], icon: "checkmark")
             }.buttonStyle(.borderedProminent).disabled(model.current == nil).accessibilityIdentifier("keep")
+                .help("不加标记，继续下一张")
         }
         .buttonStyle(.bordered).disabled(model.busy)
-        .frame(maxWidth: 490).padding(.horizontal, 12).padding(.vertical, 14)
+        .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 10).padding(.top, 2)
+    }
+
+    private func pendingControls(_ token: UUID) -> some View {
+        HStack(spacing: 10) {
+            Button { model.openGrid() } label: {
+                actionLabel("待删除列表", hint: "批量复核", icon: "square.grid.3x3")
+            }.help("返回待删除列表，选择多项取消标记")
+            Button { model.removeCurrent(token: token) } label: {
+                actionLabel("保留这张", hint: "取消待删除", icon: "arrow.uturn.backward")
+            }
+            .buttonStyle(.borderedProminent).disabled(!model.canChangeMembership)
+            .accessibilityIdentifier("mark").help("仅从待删除相簿移出当前项目，原件不变（K）")
+            Button { model.perform(.next, token: token) } label: {
+                actionLabel("下一张", hint: "保留标记", icon: "arrow.right")
+            }.disabled(model.current == nil).accessibilityIdentifier("keep").help("保留待删除标记，继续复核")
+        }
+        .buttonStyle(.bordered).disabled(model.busy)
+        .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 10)
     }
 
     private func actionLabel(_ title: String, hint: String, icon: String) -> some View {
@@ -309,6 +337,7 @@ private extension Image {
 @MainActor private struct SidePreview: View {
     @ObservedObject var preview: ThumbnailPreview
     let previous: Bool
+    @State private var hovered = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -316,14 +345,15 @@ private extension Image {
             Group {
                 if let image = preview.image {
                     Image(preview: image).resizable().scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 6)).opacity(0.72)
+                        .clipShape(RoundedRectangle(cornerRadius: 8)).opacity(hovered ? 1 : 0.84)
                 } else {
                     Image(systemName: preview.cloud ? "icloud" : "photo").foregroundStyle(.white.opacity(0.5))
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             if !previous { chevron }
         }
-        .padding(6).contentShape(Rectangle())
+        .padding(6).clipped().contentShape(Rectangle())
+        .onHover { hovered = $0 }.animation(.easeOut(duration: 0.12), value: hovered)
     }
 
     private var chevron: some View {

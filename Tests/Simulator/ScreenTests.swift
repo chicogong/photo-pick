@@ -12,6 +12,7 @@ import XCTest
     }
 
     private func expect(_ element: XCUIElement, _ predicate: NSPredicate) {
+        if element.exists && predicate.evaluate(with: element) { return }
         let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
         if XCTWaiter.wait(for: [condition], timeout: 12) != .completed {
             capture("unexpected-state")
@@ -56,6 +57,10 @@ import XCTest
         ready("preview-next").tap()
         _ = ready("preview-previous")
         capture("neighbors")
+        ready("asset-info").tap()
+        _ = ready("完成")
+        capture("details")
+        ready("完成").tap()
         ready("preview-previous").tap()
         expect(position, NSPredicate(format: "label == %@", first))
         ready("save").tap()
@@ -81,7 +86,9 @@ import XCTest
             expect(ready("tile-\(i)"), NSPredicate(format: "value == '预览就绪'"))
         }
         capture("grid")
-        ready("下一组").tap()
+        XCTAssertFalse(app.sliders.firstMatch.exists)
+        ready("定位").tap()
+        ready("末尾").tap()
         expect(ready("tile-181"), NSPredicate(format: "value == '预览就绪'"))
         ready("tile-181").tap()
         _ = ready("mark")
@@ -158,16 +165,39 @@ import XCTest
         XCTAssertTrue(app.buttons["tile-0"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["tile-0"].isEnabled)
         ready("close-grid").tap()
-        app.navigationBars.buttons.firstMatch.tap()
-        ready("pending").tap()
-        _ = ready("mark")
+        for expected in 3...5 {
+            ready("mark").tap()
+            count(expected)
+        }
+        ready("count").tap()
+        _ = ready("tile-0")
+        capture("pending")
+        ready("photos-guide").tap()
+        _ = ready("知道了")
+        capture("guide")
+        ready("知道了").tap()
+        ready("选择").tap()
+        for index in [3, 4] {
+            let button = app.buttons["tile-\(index)"]
+            expect(button, NSPredicate(format: "enabled == true AND value == '预览就绪'"))
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            expect(app.staticTexts["已选 \(index - 2) 项"], NSPredicate(format: "exists == true"))
+        }
+        ready("保留所选").tap()
+        ready("取消待删除标记").tap()
+        expect(app.staticTexts["共 3 项"], NSPredicate(format: "exists == true"))
+        ready("tile-2").tap()
+        expect(position, NSPredicate(format: "label == '3 / 3'"))
+        capture("review")
+        ready("mark").tap() // 保留这张
+        expect(position, NSPredicate(format: "label == '2 / 2'"))
+        ready("preview-previous").tap()
         ready("keep").tap()
         expect(position, NSPredicate(format: "label == '2 / 2'"))
         app.terminate()
         app.launch()
         _ = ready("mark")
         XCTAssertEqual(position.label, "2 / 2")
-        count(2)
     }
 }
 #endif
