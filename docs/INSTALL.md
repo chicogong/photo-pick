@@ -1,6 +1,17 @@
-# 使用 Xcode 安装和续签
+# 安装 PhotoPick
 
-## iPhone
+简体中文 · [English](INSTALL.en.md)
+
+## iPhone 快速安装
+
+1. 取 Release 中的 `PhotoPick-版本-source.tar.gz`，核对 SHA256SUMS 并解压。在终端进入解压后的目录。
+2. 安装支持手机系统版本的完整 Xcode，打开一次以完成组件初始化。在 Xcode 的 Settings → Accounts 登录 Apple 账户。安装 XcodeGen（使用 Homebrew 时运行 `brew install xcodegen`）。
+3. 将手机与 Mac 配对，启用开发者模式并解锁。已配对的手机可用同一局域网连接。
+4. 在源码目录运行 `./scripts/install-iphone.sh`。脚本会覆盖安装，回读版本并尝试启动。首次从自己的账户安装且默认标识已被占用时，按下文指定自己的 Bundle ID。
+
+版本更新和免费账户续签都使用同一个安装命令。
+
+## 签名与配对
 
 本项目使用苹果的本机开发签名。需要 Mac、完整 Xcode、XcodeGen 和自己的 Apple 账户。设备需运行 iOS 17 或更新版本。安装不会把凭据或签名包上传到 GitHub。
 
@@ -36,6 +47,16 @@ PHOTOPICK_BUNDLE_ID=com.example.myphotopick ./scripts/install-iphone.sh
 - 免费个人团队的描述文件 7 天到期，具体到期时间以签名包为准。用同一团队、同一 Bundle ID 重新构建并覆盖安装，保留本机进度。若此时仍使用缓存的有效描述文件，日期可能不变。
 - [Release](https://github.com/chicogong/photo-pick/releases) 中的未签名 IPA 仅为真机编译产物。官方安装直接从源码构建，无需第三方工具。不要先卸载手机上的应用。
 
+### 常见问题
+
+| 看到的情况 | 处理方式 |
+|---|---|
+| Xcode 只显示已配对或设备不可用 | 解锁 iPhone，确认与 Mac 在同一网络，在 Device Hub 查看连接状态。必要时用数据线连接并在手机上点「信任」 |
+| Bundle ID 注册失败 | 首次安装可指定自己的唯一标识。给已有安装续签时，使用最初的标识和团队 |
+| 已安装但首次启动被拦截 | 核对个人团队账户，按手机提示在「设置 → 通用 → VPN 与设备管理」中信任开发者，再打开应用 |
+| 免费签名到期 | 在原 Mac 上用原团队和 Bundle ID 再次覆盖安装。到期时间以脚本读取的描述文件为准 |
+| 多台 iPhone 或多个团队 | 给脚本传入 `IPHONE_UDID` 或 `DEVELOPMENT_TEAM` 选择目标，在本机保存这些值 |
+
 ## Mac
 
 [Release](https://github.com/chicogong/photo-pick/releases) 中的 Mac ZIP 适用于 Apple Silicon，系统要求 macOS 14 或更新版本。下载后用 `shasum -a 256 文件名` 对照 SHA256SUMS。该包使用临时签名，未经公证。也可以在 Xcode 选择 PhotoPickMac 和自己的团队构建。更换签名可能需要重新授权。双击时如果 macOS 提示无法验证开发者，请先核对下载来源和校验值。也可以在源码目录运行 `./scripts/local-mac.sh` 本机编译。[苹果的 Mac 应用安全说明](https://support.apple.com/zh-cn/102445)
@@ -43,7 +64,6 @@ PHOTOPICK_BUNDLE_ID=com.example.myphotopick ./scripts/install-iphone.sh
 ## 苹果文档
 
 [Device Hub 配对](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub) · [设备上的开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) · [个人团队的有效期和限制](https://developer.apple.com/help/account/basics/about-your-developer-account/)
-
 
 ## 转交这一版本
 

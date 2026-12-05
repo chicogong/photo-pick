@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="389" height="24" viewBox="0 0 389 24" role="img" aria-label="macOS 14+, iOS 17+, SwiftUI, GPL-3.0-only">
+<title>PhotoPick platforms and license</title>
+<g font-family="system-ui, sans-serif" font-size="12" font-weight="500" text-anchor="middle" fill="white">
+<g transform="translate(0,0)"><rect width="80" height="24" rx="5" fill="#4857a6"/><path d="M5 0H47V24H5Q0 24 0 19V5Q0 0 5 0Z" fill="#363944"/><text x="23.5" y="16">macOS</text><text x="63.5" y="16">14+</text></g>
+<g transform="translate(87,0)"><rect width="65" height="24" rx="5" fill="#4857a6"/><path d="M5 0H32V24H5Q0 24 0 19V5Q0 0 5 0Z" fill="#363944"/><text x="16.0" y="16">iOS</text><text x="48.5" y="16">17+</text></g>
+<g transform="translate(159,0)"><rect width="82" height="24" rx="5" fill="#5452a6"/><path d="M5 0H27V24H5Q0 24 0 19V5Q0 0 5 0Z" fill="#363944"/><text x="13.5" y="16">UI</text><text x="54.5" y="16">SwiftUI</text></g>
+<g transform="translate(248,0)"><rect width="141" height="24" rx="5" fill="#276654"/><path d="M5 0H54V24H5Q0 24 0 19V5Q0 0 5 0Z" fill="#363944"/><text x="27.0" y="16">License</text><text x="97.5" y="16">GPL-3.0-only</text></g>
+</g>
+</svg>
