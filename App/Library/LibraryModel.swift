@@ -1,29 +1,30 @@
 import SwiftUI
 import Photos
+import Observation
 
-@MainActor final class LibraryModel: NSObject, ObservableObject, PHPhotoLibraryChangeObserver {
-    @Published private(set) var authorized = false
-    @Published private(set) var catalog = AlbumCatalog()
-    @Published private(set) var candidates: [PHAssetCollection] = []
-    @Published private(set) var pending: PHAssetCollection?
-    @Published private(set) var temporary: PHAssetCollection?
-    @Published private var savedMembers: PHFetchResult<PHAsset>?
-    @Published var temporaryPrompt: TemporaryPrompt?
+@MainActor @Observable final class LibraryModel: NSObject, PHPhotoLibraryChangeObserver {
+    private(set) var authorized = false
+    private(set) var catalog = AlbumCatalog()
+    private(set) var candidates: [PHAssetCollection] = []
+    private(set) var pending: PHAssetCollection?
+    private(set) var temporary: PHAssetCollection?
+    private var savedMembers: PHFetchResult<PHAsset>?
+    var temporaryPrompt: TemporaryPrompt?
     struct TemporaryPrompt {
         let existingID: String?
         let token: UUID? // nil when opened from the sidebar, without a photo to add
     }
-    @Published private(set) var selected: AlbumNode?
-    @Published private(set) var busy = false
-    @Published private(set) var current: PHAsset?
-    @Published private(set) var position = 0
-    @Published private(set) var finished = false
-    @Published private(set) var showsGrid = false
-    @Published var protectFavorites = true
-    @Published var error: String?
-    @Published private(set) var assets: PHFetchResult<PHAsset>?
-    @Published private var members: PHFetchResult<PHAsset>?
-    @Published private var last: Decision?
+    private(set) var selected: AlbumNode?
+    private(set) var busy = false
+    private(set) var current: PHAsset?
+    private(set) var position = 0
+    private(set) var finished = false
+    private(set) var showsGrid = false
+    var protectFavorites = true
+    var error: String?
+    private(set) var assets: PHFetchResult<PHAsset>?
+    private var members: PHFetchResult<PHAsset>?
+    private var last: Decision?
     private struct Decision {
         let asset: PHAsset
         let addedTo: String?
@@ -33,10 +34,10 @@ import Photos
     let bookmarks = Bookmarks()
     private let library = PHPhotoLibrary.shared()
     private let defaults = UserDefaults.standard
-    private var observing = false
-    private var scan: Task<Void, Never>?
-    private var gate = ReviewGate()
-    private var needsRefresh = false
+    @ObservationIgnored private var observing = false
+    @ObservationIgnored private var scan: Task<Void, Never>?
+    @ObservationIgnored private var gate = ReviewGate()
+    @ObservationIgnored private var needsRefresh = false
 
     var total: Int { assets?.count ?? 0 }
     var pendingCount: Int { members?.count ?? 0 }
@@ -285,6 +286,14 @@ import Photos
         return true
     }
 
+    private func currentIndex(of asset: PHAsset, in result: PHFetchResult<PHAsset>) -> Int {
+        let hint = position - 1
+        if hint >= 0, hint < result.count, result.object(at: hint).localIdentifier == asset.localIdentifier {
+            return hint
+        }
+        return result.index(of: asset)
+    }
+
     private func savedStart() -> Int {
         guard let selected, let assets, let saved = bookmarks[selected.id] else { return 0 }
         if assets.count > saved.index, saved.index >= 0,
@@ -317,7 +326,6 @@ import Photos
             return nil
         }
         media.neighbors(of: assets.object(at: index), before: neighbor(-1), after: neighbor(1))
-        media.warm(assets, around: index)
     }
 
     // PhotoKit fetch results stay lazy. Yield between batches in long runs of already marked items.
@@ -466,7 +474,7 @@ import Photos
                     if total == 0 { showsGrid = true }
                     seek(max(0, min(position - 1, total - 1)))
                 } else if let assets {
-                    let anchor = assets.index(of: fresh)
+                    let anchor = currentIndex(of: fresh, in: assets)
                     if anchor != NSNotFound { seek(anchor + (adding ? 1 : 0)) }
                 }
             } catch { self.error = error.localizedDescription }
@@ -495,10 +503,10 @@ import Photos
         guard let album = destination(pending.localIdentifier) else { invalidDestination(); return }
         if let temporary {
             guard let latest = destination(temporary.localIdentifier, role: .temporary) else { invalidTemporary(); return }
-            self.temporary = latest
             savedMembers = PHAsset.fetchAssets(in: latest, options: nil)
         }
-        self.pending = album
+        // The bound collection remains the same after a membership-only change.
+        // Keep the navigation tree's observed identity stable.
         members = PHAsset.fetchAssets(in: album, options: nil)
         if let last, last.addedTo != nil, members?.contains(last.asset) == false { self.last = nil }
         if let source = selected.collection,
@@ -515,7 +523,7 @@ import Photos
         let result = updated ?? selected.fetchAssets()
         assets = result
         guard let current else { seek(savedStart()); return }
-        let index = result.index(of: current)
+        let index = currentIndex(of: current, in: result)
         if index == NSNotFound { seek(max(0, position - 1)) }
         else if !isPendingView && members?.contains(current) == true { seek(index + 1) }
         else {

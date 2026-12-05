@@ -4,7 +4,7 @@ import Photos
 let accent = Color.indigo
 
 @main @MainActor struct PhotoPickApp: App {
-    @StateObject private var model = LibraryModel()
+    @State private var model = LibraryModel()
     var body: some Scene {
         #if os(macOS)
         Window("PhotoPick", id: "main") {
@@ -17,7 +17,7 @@ let accent = Color.indigo
 }
 
 @MainActor struct RootView: View {
-    @ObservedObject var model: LibraryModel
+    let model: LibraryModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var expanded: Set<String> = []
     @State private var column = NavigationSplitViewColumn.detail

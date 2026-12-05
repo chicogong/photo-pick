@@ -2,7 +2,7 @@ import SwiftUI
 import Photos
 
 @MainActor struct ThumbnailGrid: View {
-    @ObservedObject var model: LibraryModel
+    let model: LibraryModel
     let assets: PHFetchResult<PHAsset>
     let source: String
     let close: () -> Void
@@ -10,7 +10,8 @@ import Photos
     @State private var checked: Set<PreviewKey> = []
     @State private var selectionToken: UUID?
     @State private var confirming = false
-    @State private var row: Int?
+    @State private var firstVisible = 1
+    @State private var jump: GridJump?
 
     var body: some View {
         GeometryReader { geometry in
@@ -23,8 +24,8 @@ import Photos
                     Text("共 \(assets.count.formatted()) 项").font(.subheadline.weight(.medium))
                     if assets.count > 0 {
                         GridLocator(total: assets.count, current: model.position,
-                                    visible: min(assets.count, (row ?? 0) * rows.columns + 1)) {
-                            row = rows.row(containing: $0 - 1)
+                                    visible: min(assets.count, firstVisible)) {
+                            jump = GridJump(index: $0 - 1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -39,25 +40,8 @@ import Photos
                 if assets.count == 0 {
                     ContentUnavailableView(model.isPendingView ? "没有待删除项目" : "相簿为空", systemImage: "photo.stack")
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 3) {
-                            ForEach(0..<rows.rowCount, id: \.self) { index in
-                                ThumbnailRow(model: model, assets: assets, source: source,
-                                             indices: rows.indices(in: index), edge: edge,
-                                             choosing: choosing, checked: $checked)
-                                    .frame(height: edge)
-                            }
-                        }.scrollTargetLayout().padding(.horizontal, 6).padding(.bottom, 6)
-                    }
-                    .accessibilityIdentifier("thumbnail-scroll")
-                    .scrollPosition(id: $row, anchor: .top)
-                    .onAppear { row = rows.row(containing: model.position - 1) }
-                    .onChange(of: rows.columns) { old, _ in
-                        row = rows.row(containing: (row ?? 0) * old)
-                    }
-                    .onChange(of: assets.count) { _, _ in
-                        row = min(row ?? 0, max(0, rows.rowCount - 1))
-                    }
+                    ContinuousGrid(model: model, assets: assets, source: source, rows: rows, edge: edge,
+                                   choosing: choosing, checked: $checked, jump: jump, firstVisible: $firstVisible)
                 }
             }.disabled(model.busy)
         }
@@ -97,6 +81,66 @@ import Photos
                 PhotosGuideButton()
             }
         }.font(.subheadline).lineLimit(1).padding(12).background(accent.opacity(0.07))
+    }
+}
+
+private struct GridJump: Equatable {
+    let index: Int
+    let id = UUID()
+}
+
+@MainActor private struct ContinuousGrid: View {
+    let model: LibraryModel
+    let assets: PHFetchResult<PHAsset>
+    let source: String
+    let rows: GridRows
+    let edge: CGFloat
+    let choosing: Bool
+    @Binding var checked: Set<PreviewKey>
+    let jump: GridJump?
+    @Binding var firstVisible: Int
+    @State private var row: Int?
+
+    init(model: LibraryModel, assets: PHFetchResult<PHAsset>, source: String, rows: GridRows,
+         edge: CGFloat, choosing: Bool, checked: Binding<Set<PreviewKey>>,
+         jump: GridJump?, firstVisible: Binding<Int>) {
+        self.model = model
+        self.assets = assets
+        self.source = source
+        self.rows = rows
+        self.edge = edge
+        self.choosing = choosing
+        self._checked = checked
+        self.jump = jump
+        self._firstVisible = firstVisible
+        self._row = State(initialValue: rows.row(containing: model.position - 1))
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 3) {
+                ForEach(0..<rows.rowCount, id: \.self) { index in
+                    ThumbnailRow(model: model, assets: assets, source: source,
+                                 indices: rows.indices(in: index), edge: edge,
+                                 choosing: choosing, checked: $checked)
+                        .frame(height: edge)
+                }
+            }.scrollTargetLayout().padding(.horizontal, 6).padding(.bottom, 6)
+        }
+        .accessibilityIdentifier("thumbnail-scroll")
+        .scrollPosition(id: $row, anchor: .top)
+        .onChange(of: jump) { _, target in
+            if let target { row = rows.row(containing: target.index) }
+        }
+        .onChange(of: row, initial: true) { _, value in
+            if let value { firstVisible = value * rows.columns + 1 }
+        }
+        .onChange(of: rows.columns) { old, _ in
+            row = rows.row(containing: (row ?? 0) * old)
+        }
+        .onChange(of: assets.count) { _, _ in
+            row = min(row ?? 0, max(0, rows.rowCount - 1))
+        }
     }
 }
 

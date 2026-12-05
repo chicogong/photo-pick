@@ -10,6 +10,7 @@ version=$(ruby -ryaml -e 'puts YAML.load_file("project.yml").dig("settings","bas
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 dst=DerivedData/releases/v$version
 test ! -e "$dst" || { echo "输出目录已存在，未覆盖 $dst" >&2; exit 1; }
+[[ -z "$(git status --porcelain)" ]] || { echo 'Commit the release sources before packaging.' >&2; exit 1; }
 mkdir -p DerivedData/releases
 stage=$(mktemp -d DerivedData/releases/.package.XXXXXX)
 ./scripts/check-safety.sh
@@ -27,6 +28,7 @@ diff -qr "$mac" "$verify/PhotoPick.app"
 python3 - "$stage" "$version" <<'PY'
 import pathlib, plistlib, sys, zipfile
 folder, version = pathlib.Path(sys.argv[1]), sys.argv[2]
+license_text = pathlib.Path('LICENSE').read_bytes()
 builds = set()
 for platform, ext, path in [('ios', 'ipa', 'Payload/PhotoPick.app/'),
                             ('mac', 'zip', 'PhotoPick.app/Contents/')]:
@@ -34,6 +36,7 @@ for platform, ext, path in [('ios', 'ipa', 'Payload/PhotoPick.app/'),
         assert z.testzip() is None
         assert not any(name.endswith(('.mobileprovision','.provisionprofile','.p12','.jpg','.mp4'))
                        for name in z.namelist())
+        assert z.read(path + ('Resources/' if platform == 'mac' else '') + 'LICENSE') == license_text
         info = plistlib.loads(z.read(path+'Info.plist'))
         assert info['CFBundleIdentifier'] == 'com.chicogong.photopick.'+platform
         assert info['CFBundleShortVersionString'] == version
@@ -42,6 +45,7 @@ for platform, ext, path in [('ios', 'ipa', 'Payload/PhotoPick.app/'),
             assert info['DTPlatformName'] == 'iphoneos' and int(info['DTPlatformVersion'].split('.')[0]) >= 27
 assert len(builds) == 1
 PY
-(cd "$stage" && shasum -a 256 *.ipa *.zip > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+git archive --format=tar.gz --prefix="PhotoPick-$version/" --output="$stage/PhotoPick-$version-source.tar.gz" HEAD
+(cd "$stage" && shasum -a 256 *.ipa *.zip *.tar.gz > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 mv "$stage" "$dst"
 echo "$dst"

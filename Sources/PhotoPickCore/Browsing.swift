@@ -21,6 +21,7 @@ struct PageGesture {
     private var origin: UUID?
     private var x = 0.0
     private var y = 0.0
+    private(set) var gridProgress = 0.0
 
     mutating func begin(_ generation: UUID) {
         self = PageGesture()
@@ -28,16 +29,21 @@ struct PageGesture {
     }
 
     mutating func move(dx: Double, dy: Double, generation: UUID) -> ReviewAction? {
-        guard origin == generation else { origin = nil; return nil }
+        guard origin == generation else { self = PageGesture(); return nil }
         x += dx
         y += dy
-        if abs(y) > 85, abs(y) > abs(x) * 1.3 {
-            origin = nil
-            return y > 0 ? .grid : nil
-        }
+        let vertical = abs(y) > abs(x) * 1.3
+        gridProgress = vertical ? min(1, max(0, y / 64)) : 0
+        if vertical, y < -64 { self = PageGesture(); return nil }
+        if gridProgress > 0 { return nil }
         guard let action = ReviewAction.horizontalSwipe(x: x, y: y) else { return nil }
-        origin = nil
+        self = PageGesture()
         return action
+    }
+
+    mutating func end(generation: UUID) -> ReviewAction? {
+        defer { self = PageGesture() }
+        return origin == generation && gridProgress >= 1 ? .grid : nil
     }
 }
 

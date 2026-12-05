@@ -5,6 +5,21 @@ import Photos
 
 private(set) var visited: Set<Int> = []
 private(set) var requested: Set<Int> = []
+@MainActor private var liveImages = 0
+@MainActor private var peakImages = 0
+private let stress = ProcessInfo.processInfo.environment["PHOTOPICK_GRID_STRESS"] == "1"
+
+private func footprint() -> UInt64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    precondition(status == KERN_SUCCESS)
+    return info.phys_footprint
+}
 let accent = Color.indigo
 
 struct PHAsset {
@@ -31,11 +46,25 @@ struct PreviewKey: Hashable {
 }
 
 @MainActor final class ThumbnailPreview: ObservableObject {
-    let image: NSImage? = nil
+    @Published private(set) var image: NSImage?
     let key: PreviewKey? = nil
     let cloud = false
-    func load(_ asset: PHAsset) { requested.insert(asset.index) }
-    func cancel() {}
+    func load(_ asset: PHAsset) {
+        requested.insert(asset.index)
+        guard stress, image == nil else { return }
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 1024, bitsPerPixel: 32)!
+        memset(bitmap.bitmapData!, Int32(1 + asset.index % 254), 256 * 1024)
+        let preview = NSImage(size: NSSize(width: 256, height: 256))
+        preview.addRepresentation(bitmap)
+        image = preview
+        liveImages += 1
+        peakImages = max(peakImages, liveImages)
+    }
+    func cancel() {
+        if image != nil { image = nil; liveImages -= 1 }
+    }
 }
 
 @MainActor final class LibraryModel: ObservableObject {
@@ -70,8 +99,29 @@ struct PreviewKey: Hashable {
             app.updateWindows()
         }
         let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-        win.orderOut(nil)
         print("Indexes accessed: \(visited.count), preview loads: \(requested.count), elapsed: \(ms)ms")
-        exit(requested.contains(90_000) && requested.count < 300 && visited.count < 500 ? 0 : 1)
+        guard requested.contains(90_000), requested.count < 300, visited.count < 500 else { exit(1) }
+        if stress {
+            var marks: [UInt64] = []
+            for cycle in 1...20 {
+                autoreleasepool {
+                    win.contentView = NSView()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+                    guard liveImages == 0 else { fatalError("Grid retained previews after closing") }
+                    requested.removeAll()
+                    win.contentView = NSHostingView(rootView: ThumbnailGrid(model: model,
+                        assets: PHFetchResult(count: 100_000), source: "test", close: {}))
+                    let deadline = Date().addingTimeInterval(3)
+                    while !requested.contains(90_000), Date() < deadline {
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                        app.updateWindows()
+                    }
+                    precondition(requested.contains(90_000))
+                }
+                if [5, 10, 15, 20].contains(cycle) { marks.append(footprint()) }
+            }
+            print("Peak live 256px images: \(peakImages); footprint at cycles 5/10/15/20: \(marks)")
+        }
+        win.orderOut(nil)
     }
 }

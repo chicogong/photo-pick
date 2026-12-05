@@ -51,6 +51,7 @@ typealias PlatformImage = UIImage
     // same pixels until Photos returns the larger image. Video posters never unlock marking.
     func neighbors(of asset: PHAsset, before: PHAsset?, after: PHAsset?) {
         let window = [asset, before, after].compactMap { $0 }
+        setCache(window)
         let keys = Set(window.map(PreviewKey.init))
         for key in previews.keys where !keys.contains(key) {
             previews.removeValue(forKey: key)?.cancel()
@@ -63,8 +64,10 @@ typealias PlatformImage = UIImage
                 self.image = image
             }
         }
-        previous = before.flatMap { previews[PreviewKey($0)] }
-        next = after.flatMap { previews[PreviewKey($0)] }
+        let left = before.flatMap { previews[PreviewKey($0)] }
+        let right = after.flatMap { previews[PreviewKey($0)] }
+        if previous !== left { previous = left }
+        if next !== right { next = right }
     }
 
     private var audioActive = false
@@ -290,12 +293,6 @@ typealias PlatformImage = UIImage
             }
         })
         syncPlayback()
-    }
-
-    // Only request cloud media for the displayed item. Keep overlapping local previews warm.
-    func warm(_ assets: PHFetchResult<PHAsset>, around index: Int) {
-        let range = max(0, index - 1)..<min(assets.count, index + 4)
-        setCache(range.map { assets.object(at: $0) })
     }
 
     private func setCache(_ next: [PHAsset]) {

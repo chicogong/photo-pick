@@ -18,7 +18,7 @@ swiftc "${flags[@]}" -O -sdk "$sdk" -target "$(uname -m)-apple-macosx14.0" \
   App/*.swift App/*/*.swift Sources/PhotoPickCore/*.swift -o "$content/MacOS/PhotoPick"
 cp App/Assets.xcassets/AppIcon.appiconset/icon_*.png "$icons/"
 iconutil -c icns "$icons" -o "$content/Resources/PhotoPick.icns"
-cp App/Assets.xcassets/Brand.imageset/Brand.png "$content/Resources/"
+cp LICENSE App/Assets.xcassets/Brand.imageset/Brand.png "$content/Resources/"
 # Reuse the XcodeGen product settings; keep the two build paths in sync.
 ruby -ryaml -rjson -e '
   config = YAML.load_file("project.yml")

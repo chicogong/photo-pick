@@ -2,7 +2,7 @@ import SwiftUI
 import Photos
 
 @MainActor struct AlbumSidebar: View {
-    @ObservedObject var model: LibraryModel
+    let model: LibraryModel
     @Binding var column: NavigationSplitViewColumn
     @Binding var expanded: Set<String>
     @State private var search = ""
@@ -61,6 +61,7 @@ import Photos
         let temporary = entry.id == (model.temporary?.localIdentifier ?? "temporary")
         let selected = model.selected?.id == entry.id
         return Button {
+            guard folder || model.canOperate else { return }
             if folder {
                 if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
             } else if pending {
@@ -85,15 +86,13 @@ import Photos
                 Image(systemName: entry.node.icon).foregroundStyle(accent).frame(width: 20)
                 Text(entry.title).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if let value = progress(entry.id, pending: pending) {
-                    Text(value).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                }
+                if !folder { AlbumProgress(model: model, id: entry.id, pending: pending, temporary: temporary) }
             }
             .padding(.leading, 10 + CGFloat(min(entry.depth, 5) * 17)).padding(.trailing, 10)
             .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(!folder && model.busy)
+        .buttonStyle(.plain)
         .help(folder ? (open ? "收起文件夹" : "展开文件夹") : (pending ? "复核待删除项目，可单张或批量取消标记" : entry.title))
         .accessibilityIdentifier(pending ? "pending" : (temporary ? "temporary" : entry.id))
         .accessibilityValue(folder ? (open ? "已展开" : "已折叠") : "")
@@ -107,14 +106,6 @@ import Photos
         #else
         return 46
         #endif
-    }
-
-    private func progress(_ id: String, pending: Bool) -> String? {
-        if pending { return model.pendingCount.formatted() }
-        if id == model.temporary?.localIdentifier { return model.temporaryCount.formatted() }
-        guard let cursor = model.bookmarks[id] else { return nil }
-        if cursor.completed { return "已看完" }
-        return cursor.index > 0 ? "第 \((cursor.index + 1).formatted()) 项" : nil
     }
 
     private func rows(_ nodes: [AlbumNode], depth: Int = 0, path: String = "") -> [Row] {
@@ -141,5 +132,28 @@ import Photos
             }
         }
         return nil
+    }
+}
+
+@MainActor private struct AlbumProgress: View {
+    let model: LibraryModel
+    let id: String
+    let pending: Bool
+    let temporary: Bool
+
+    private var value: String? {
+        if pending { return model.pendingCount.formatted() }
+        if temporary { return model.temporaryCount.formatted() }
+        if model.selected?.id == id {
+            if model.finished { return "已看完" }
+            return model.position > 1 ? "第 \(model.position.formatted()) 项" : nil
+        }
+        guard let saved = model.bookmarks[id] else { return nil }
+        if saved.completed { return "已看完" }
+        return saved.index > 0 ? "第 \((saved.index + 1).formatted()) 项" : nil
+    }
+
+    var body: some View {
+        if let value { Text(value).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import Photos
 
 @MainActor struct BrowserView: View {
-    @ObservedObject var model: LibraryModel
+    let model: LibraryModel
     @ObservedObject var media: MediaController
     @Environment(\.scenePhase) private var phase
     @GestureState private var pull: CGFloat = 0
@@ -177,10 +177,9 @@ import Photos
                       let action = ReviewAction.swipe(x: value.translation.width, y: value.translation.height) else { return }
                 model.perform(action, token: token)
             })
-        #endif
         .id(token)
-        #if os(macOS)
-        .background(ReviewKeyboard(model: model, token: token, ready: model.canChangeMembership, swipeEnabled: zoom == 1))
+        #else
+        .modifier(ReviewTrackpad(model: model, token: token, ready: model.canChangeMembership, enabled: zoom == 1))
         #endif
     }
 
@@ -361,3 +360,28 @@ private extension Image {
             .font(.caption.bold()).foregroundStyle(.white.opacity(0.65))
     }
 }
+
+
+#if os(macOS)
+@MainActor private struct ReviewTrackpad: ViewModifier {
+    let model: LibraryModel
+    let token: UUID
+    let ready: Bool
+    let enabled: Bool
+    @State private var progress = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(reduceMotion ? 1 : 1 - 0.07 * progress)
+            .offset(y: reduceMotion ? 0 : 12 * progress)
+            .background(Color(white: 0.055))
+            .background(ReviewKeyboard(model: model, token: token, ready: ready, swipeEnabled: enabled) { value, cancelled in
+                if cancelled && !reduceMotion {
+                    withAnimation(.easeOut(duration: 0.12)) { progress = value }
+                } else { progress = value }
+            })
+            .onChange(of: token) { _, _ in progress = 0 }
+    }
+}
+#endif

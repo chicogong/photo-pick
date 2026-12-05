@@ -37,19 +37,20 @@ print(ids.pop())')
 fi
 [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Invalid team ID' >&2; exit 1; }
 
+bundle=${PHOTOPICK_BUNDLE_ID:-com.chicogong.photopick.ios}
+[[ "$bundle" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || { echo 'Invalid bundle identifier' >&2; exit 1; }
 xcodegen generate
 out=DerivedData/personal-ios
 mkdir -p "$out"
 # Rebuild this local output to avoid stale seals when Xcode re-thins Assets.car.
 # This only cleans build products. Upgrade the iPhone app in place.
 xcodebuild -project PhotoPick.xcodeproj -scheme PhotoPickiOS -configuration Release \
-  -destination "id=$udid" -derivedDataPath "$out" DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic \
+  -destination "id=$udid" -derivedDataPath "$out" DEVELOPMENT_TEAM="$team" PRODUCT_BUNDLE_IDENTIFIER="$bundle" CODE_SIGN_STYLE=Automatic \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration clean build >"$out/build.log" 2>&1 || {
     echo "签名或构建失败，请在本机查看 $out/build.log。" >&2
     exit 1
   }
 app="$out/Build/Products/Release-iphoneos/PhotoPick.app"
-bundle=com.chicogong.photopick.ios
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$bundle"
 codesign --verify --deep --strict "$app"
 security cms -D -i "$app/embedded.mobileprovision" | python3 -c '

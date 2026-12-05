@@ -1,15 +1,33 @@
-<img src="App/Assets.xcassets/Brand.imageset/Brand.png" width="82" alt="PhotoPick">
+<img src="App/Assets.xcassets/Brand.imageset/Brand.png" width="80" alt="PhotoPick 图标">
 
 # PhotoPick
 
-Pick. Keep. Move on.
-轻松筛选，留下值得保留的照片。
+在 Mac 和 iPhone 上逐张筛选苹果「照片」图库。预览前后一张，用一次点击或滑动把项目加入待删除相簿，最后集中复核。照片、视频和系统爱心由苹果「照片」管理。
 
-独立、私有、个人免费使用的 Mac 与 iPhone 工具。**筛选只改动两个普通相簿中的引用，分别是 `PhotoPick · 待删除` 和可选的 `PhotoPick · 临时收藏`。PhotoPick 永远不删除原件，不编辑照片或视频，不修改其他相簿或系统爱心。** 项目没有网站、账号、服务器、AI、订阅或第三方存储。
+![Mac 浏览界面，左侧选择相簿，中间浏览照片，两侧查看前后预览](docs/images/mac-review.jpg)
+
+**快速判断**　照片显示本地预览后即可标记。原始资源大小、尺寸和视频时长能帮助判断是否保留。视频首帧就绪后可标记，支持有声循环。
+
+**随时接着看**　每个相簿单独记录浏览位置。可从连续网格任意一张开始，也可把犹豫的项目放进临时收藏。两个专用相簿通过 iCloud 照片同步。
+
+**可复核的操作**　标记和保留只改变专用相簿成员关系。待删除列表支持批量取消标记。最终删除由你在苹果「照片」中确认。
+
+<p>
+  <img src="docs/images/iphone-review.jpg" width="235" alt="iPhone 单张筛选，主图下方显示两张相邻预览">
+  <img src="docs/images/iphone-grid.jpg" width="235" alt="iPhone 连续缩略图网格，可按序号定位">
+</p>
+
+截图使用随项目生成的风景样片。Mac 图来自演示窗口，iPhone 图来自运行应用的隔离模拟器。
 
 ## 获取应用
 
-[私密 Release](https://github.com/chicogong/photo-pick/releases)提供 Apple Silicon Mac 开发版 ZIP、未签名的 iPhone IPA 和 SHA-256 校验文件。Mac 使用临时签名，未经公证。iPhone 需在本机签名后安装，不能直接打开 IPA。签名与安装条件见[安装说明](docs/INSTALL.md)。
+| 平台 | 安装方式 |
+|---|---|
+| Apple Silicon Mac，macOS 14+ | 解压 Mac ZIP，将 PhotoPick.app 放入「应用程序」。此开发版使用本地临时签名。系统拦截时可从配套源码构建 |
+| iPhone，iOS 17+ | 在 Mac 上用 Xcode、自己的 Apple 账户和唯一的 Bundle ID 签名安装。安装脚本支持已配对 iPhone 的无线更新 |
+| 源码 | Release 附带对应版本的源码、GPL 第 3 版全文及 SHA-256 校验值 |
+
+当前 Release 向私有仓库获授权的用户提供。随包分发源码时适用 GPL-3.0-only。[发行包](https://github.com/chicogong/photo-pick/releases) · [安装、签名和续签](docs/INSTALL.md) · [许可证全文](LICENSE)
 
 ## 开始筛选
 
@@ -59,13 +77,13 @@ Fn 取决于键盘和系统设置。若单按被输入法或表情面板占用�
 - 单张浏览时，显示当前照片的真实缩略图就能标记，不必等高清预览下载。角标「仅有预览」表示高清图暂时不可用，仍能标记或重试。空白、云朵占位和视频封面不能标记，视频需等首帧。写入期间锁定操作，核对本地相簿的成员关系后再前进。不会在后台排队补写。失败可核对相簿后重试。
 - 绑定和写入均检查准确名称、本机 ID、普通相簿类型和可编辑性。发现重名或绑定失效即暂停。两端离线同时创建仍可能产生重名，请先在系统「照片」中核对。
 - 两个普通相簿通过 iCloud 照片同步，进度保存在本机。重开返回上次的来源和项目，保存完成状态。原项目不可用时回退到附近位置。较早位置新插入的项目可从头重看。
-- 使用 PhotoKit 按需读取，不建立完整媒体索引。单项浏览只保留当前及前后共 3 个小图请求，邻近最多预热 5 张本地 1600 像素预览，仅当前项目允许请求 iCloud 内容。相簿树一次读取目录信息，Live Photo 显示静帧。
+- 使用 PhotoKit 按需读取，不建立完整媒体索引。单项浏览只保留当前及前后共 3 个小图请求，为当前和两侧可浏览项目预热最多 3 张本地 1600 像素预览，仅当前项目允许请求 iCloud 内容。相簿树一次读取目录信息，Live Photo 显示静帧。
 
 ## 开发与验证
 
 [代码结构、筛选逻辑与性能风险](docs/ARCHITECTURE.md) · [验收记录](docs/ACCEPTANCE.md) · [矢量图标](Design/Icon.svg)
 
-私有仓库为 [chicogong/photo-pick](https://github.com/chicogong/photo-pick)。运行要求为 macOS 14+ 或 iOS 17+，标识符分别为 `com.chicogong.photopick.mac` 和 `com.chicogong.photopick.ios`。已有同名产品，公开上架前需另行核查商标与应用名称。
+运行要求为 macOS 14+ 或 iOS 17+，标识符分别为 `com.chicogong.photopick.mac` 和 `com.chicogong.photopick.ios`。已有同名产品，公开上架前需另行核查商标与应用名称。
 
 在装有 Xcode 16+ 和 XcodeGen 的 Mac 上运行以下命令。构建脚本也执行安全扫描和 Swift 核心测试。
 

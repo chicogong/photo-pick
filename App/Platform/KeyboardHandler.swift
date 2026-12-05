@@ -7,10 +7,12 @@ struct ReviewKeyboard: NSViewRepresentable {
     let token: UUID
     let ready: Bool
     let swipeEnabled: Bool
+    var gridPull: (Double, Bool) -> Void = { _, _ in }
 
     func makeNSView(context: Context) -> Handler { Handler() }
     func updateNSView(_ view: Handler, context: Context) {
         if token != view.token || !ready || !model.canOperate { view.fn.cancel() }
+        view.gridPull = gridPull
         view.token = token
         view.ready = ready
         view.swipeEnabled = swipeEnabled
@@ -23,6 +25,7 @@ struct ReviewKeyboard: NSViewRepresentable {
         var ready = false
         var fn = FnTap()
         var swipeEnabled = false
+        var gridPull: (Double, Bool) -> Void = { _, _ in }
         private var gesture = PageGesture()
         private var wheel = WheelTurn()
         private var monitor: Any?
@@ -40,15 +43,21 @@ struct ReviewKeyboard: NSViewRepresentable {
             }
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { cancelFn() }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         @objc private func cancelFn() {
             fn.cancel()
+            if gesture.gridProgress > 0 { gridPull(0, true) }
             gesture = PageGesture()
         }
 
         private func scroll(_ event: NSEvent, token: UUID) -> Bool {
             guard swipeEnabled, event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)),
                   event.momentumPhase.isEmpty, !event.phase.contains(.cancelled) else {
-                gesture = PageGesture()
+                cancelFn()
                 return false
             }
             let sign = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
@@ -56,10 +65,16 @@ struct ReviewKeyboard: NSViewRepresentable {
             let down = Double(event.scrollingDeltaY) * sign
             if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
                 if event.phase.contains(.began) { gesture.begin(token) }
-                if let action = gesture.move(dx: x, dy: down, generation: token) {
-                    model?.perform(action, token: token)
+                let oldProgress = gesture.gridProgress
+                let page = gesture.move(dx: x, dy: down, generation: token)
+                if event.phase.contains(.ended) {
+                    let action = gesture.end(generation: token) ?? page
+                    gridPull(0, action == nil)
+                    if let action { model?.perform(action, token: token) }
+                } else {
+                    if gesture.gridProgress != oldProgress { gridPull(gesture.gridProgress, false) }
+                    if let page { model?.perform(page, token: token) }
                 }
-                if event.phase.contains(.ended) { gesture = PageGesture() }
             } else if abs(down) > abs(x), let action = wheel.turn(down: down, time: event.timestamp) {
                 model?.perform(action, token: token)
             }
