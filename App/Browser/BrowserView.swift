@@ -3,10 +3,8 @@ import Photos
 
 @MainActor struct BrowserView: View {
     let model: LibraryModel
-    @ObservedObject var media: MediaController
+    let media: MediaController
     @Environment(\.scenePhase) private var phase
-    @GestureState private var pull: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
@@ -166,18 +164,7 @@ import Photos
             if model.current?.mediaType == .image { zoom = min(5, max(1, initialZoom * value.magnification)) }
         }.onEnded { _ in initialZoom = zoom })
         #if os(iOS)
-        .simultaneousGesture(DragGesture(minimumDistance: 12)
-            .updating($pull) { value, offset, _ in
-                guard zoom == 1, !reduceMotion, value.startLocation.x > 24,
-                      abs(value.translation.width) > 1.3 * abs(value.translation.height) else { return }
-                offset = min(70, max(-70, value.translation.width * 0.5))
-            }
-            .onEnded { value in
-                guard zoom == 1, value.startLocation.x > 24,
-                      let action = ReviewAction.swipe(x: value.translation.width, y: value.translation.height) else { return }
-                model.perform(action, token: token)
-            })
-        .id(token)
+        .modifier(PhoneReviewSwipe(model: model, token: token, enabled: zoom == 1))
         #else
         .modifier(ReviewTrackpad(model: model, token: token, ready: model.canChangeMembership, enabled: zoom == 1))
         #endif
@@ -197,13 +184,13 @@ import Photos
     private func canvas(_ token: UUID) -> some View {
         ZStack {
             if let image = media.image {
-                Image(preview: image).resizable().scaledToFit().scaleEffect(zoom).offset(x: pull)
+                Image(preview: image).resizable().scaledToFit().scaleEffect(zoom)
             }
             if let player = media.player {
                 let attempt = media.video.id
                 Movie(player: player) { media.displayedVideo(attempt) }.id(attempt)
                     .background(Color(white: 0.055)).opacity(media.ready ? 1 : 0.01)
-                    .offset(x: pull).allowsHitTesting(false)
+                    .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
@@ -222,7 +209,9 @@ import Photos
         .overlay(alignment: .topLeading) {
             if !media.ready, media.image != nil, model.current?.mediaType == .image {
                 HStack(spacing: 6) {
-                    Text(media.failed ? "仅有预览" : "预览")
+                    if let percent = media.percent, !media.failed {
+                        Text("iCloud · \(percent)%").monospacedDigit()
+                    } else { Text(media.failed ? "仅有预览" : "预览") }
                     if media.failed {
                         Button("重试") {
                             if token == media.generation, let current = model.current { media.load(current) }
@@ -258,7 +247,7 @@ import Photos
                 ProgressView()
                 if media.slow { Text("视频加载较慢，可继续等待") }
                 else if media.video.fallback { Text("正在重新加载视频") }
-                else if media.percent == 100 { Text("正在准备播放") }
+                else if media.percent == 100 { Text(model.current?.mediaType == .video ? "正在准备播放" : "正在准备照片") }
             }
             if media.failed || media.slow {
                 Text("标记已暂停，可继续翻页").font(.caption)
@@ -277,7 +266,7 @@ import Photos
         #if os(macOS)
         let hints = ["⌘ Z", "主图左键 · Fn / D", "空格 · 右键翻页"]
         #else
-        let hints = ["下滑", "上滑", "左滑"]
+        let hints = ["上一步", "上滑", "左滑"]
         #endif
         return HStack(spacing: 10) {
             Button { model.perform(.undo, token: token) } label: {

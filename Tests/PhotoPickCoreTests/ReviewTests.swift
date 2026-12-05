@@ -29,9 +29,11 @@ extension ReviewTests {
     func testSwipeDirectionsAndAmbiguity() {
         XCTAssertEqual(ReviewAction.swipe(x: 12, y: -90), .mark)
         XCTAssertEqual(ReviewAction.swipe(x: -80, y: -8), .keep)
-        XCTAssertEqual(ReviewAction.swipe(x: 0, y: 100), .undo)
+        XCTAssertEqual(ReviewAction.swipe(x: 0, y: 100), .grid)
         XCTAssertNil(ReviewAction.swipe(x: -100, y: -110))
         XCTAssertNil(ReviewAction.swipe(x: 5, y: -84))
+        XCTAssertNil(ReviewAction.swipe(x: 5, y: 55))
+        XCTAssertEqual(ReviewAction.swipe(x: 5, y: 60), .grid)
     }
 
     func testBookmarkFollowsIdentityAndHandlesMissingAnchor() {

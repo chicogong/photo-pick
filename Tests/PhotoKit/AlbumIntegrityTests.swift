@@ -26,7 +26,7 @@ import XCTest
     private func waitFor(_ condition: () -> Bool, on model: LibraryModel) async throws {
         let deadline = Date().addingTimeInterval(10)
         while !condition() && model.error == nil && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+            try await Task.sleep(for: .milliseconds(1))
         }
         XCTAssertNil(model.error)
         XCTAssertTrue(condition())
@@ -59,6 +59,17 @@ import XCTest
         }
         XCTAssertTrue(savedIDs().isEmpty)
         var elapsed: [Double] = []
+        var gaps: [Double] = []
+        let heartbeat = Task { @MainActor in
+            var previous = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+                let now = ProcessInfo.processInfo.systemUptime
+                gaps.append((now - previous) * 1000)
+                previous = now
+            }
+        }
+        defer { heartbeat.cancel() }
         for (index, asset) in targets.enumerated() {
             let id = asset.localIdentifier
             if model.current?.localIdentifier != id {
@@ -114,6 +125,12 @@ import XCTest
                 model.perform(.keep, token: model.media.generation)
             }
         }
+        heartbeat.cancel()
+        await heartbeat.value
+        gaps.sort()
+        if !gaps.isEmpty {
+            print("Main actor 2ms probe, full mark loop: p95=\(gaps[95 * (gaps.count - 1) / 100])ms max=\(gaps.last!)ms samples=\(gaps.count)")
+        }
         XCTAssertEqual(expected.count, 92)
         XCTAssertEqual(pendingIDs(), expected)
         XCTAssertTrue(savedIDs().isEmpty)
@@ -131,7 +148,7 @@ import XCTest
         model.restoreBatch(keys, source: source, token: UUID())
         XCTAssertFalse(model.busy)
         model.restoreBatch(keys.union([PreviewKey(outside)]), source: source, token: generation)
-        for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(1)) }
         XCTAssertNotNil(model.error)
         XCTAssertEqual(pendingIDs(), expected)
         model.error = nil
@@ -149,7 +166,7 @@ import XCTest
         }
         #endif
         elapsed.sort()
-        print("Simulator mark and readback (10ms polling): p50=\(Int(elapsed[49]))ms p95=\(Int(elapsed[94]))ms")
+        print("Simulator mark and readback (1ms polling): p50=\(Int(elapsed[49]))ms p95=\(Int(elapsed[94]))ms")
     }
 }
 #endif

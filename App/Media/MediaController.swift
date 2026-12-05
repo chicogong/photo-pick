@@ -1,31 +1,36 @@
 import SwiftUI
 import Photos
 import AVFoundation
+import Observation
 #if os(macOS)
 typealias PlatformImage = NSImage
 #else
 typealias PlatformImage = UIImage
 #endif
 
-@MainActor final class MediaController: ObservableObject {
-    @Published private(set) var generation = UUID()
-    @Published private(set) var image: PlatformImage?
-    @Published private(set) var player: AVPlayer?
-    @Published private(set) var ready = false
-    @Published private(set) var failure: String?
-    @Published private(set) var video = VideoAttempt()
-    @Published private(set) var percent: Int?
-    @Published private(set) var slow = false
-    private var timer: Task<Void, Never>?
-    private var retryTask: Task<Void, Never>?
-    private var videoAsset: PHAsset?
-    private var waitingToRetry = false
+@MainActor @Observable final class MediaController {
+    private(set) var generation = UUID()
+    private(set) var image: PlatformImage?
+    private(set) var player: AVPlayer?
+    private(set) var ready = false
+    private(set) var failure: String?
+    private(set) var video = VideoAttempt()
+    private(set) var percent: Int?
+    private(set) var slow = false
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var videoAsset: PHAsset?
+    @ObservationIgnored private var waitingToRetry = false
     var failed: Bool { failure != nil }
-    @Published private(set) var muted = false
-    @Published private(set) var paused = false
-    @Published private(set) var visible = false
+    private(set) var muted = false
+    private(set) var paused = false
+    private(set) var visible = false
 
-    private let cache = PHCachingImageManager()
+    private let cache: PHCachingImageManager
+
+    init(cache: PHCachingImageManager = PHCachingImageManager()) {
+        self.cache = cache
+    }
     private let target = CGSize(width: 1600, height: 1600)
     private let options: PHImageRequestOptions = {
         let options = PHImageRequestOptions()
@@ -33,15 +38,21 @@ typealias PlatformImage = UIImage
         options.resizeMode = .fast
         return options
     }()
-    private var requests: [PHImageRequestID] = []
-    private var cached: [PHAsset] = []
-    private var observations: [NSObjectProtocol] = []
-    private var statusObservation: NSKeyValueObservation?
-    private var hasFinalImage = false
+    @ObservationIgnored private var requests: [PHImageRequestID] = []
+    #if os(macOS)
+    @ObservationIgnored private var cached: [PHAsset] = []
+    #endif
+    @ObservationIgnored private var networkPhotoRequest: PHImageRequestID?
+    @ObservationIgnored private var observations: [NSObjectProtocol] = []
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var hasFinalImage = false
+    @ObservationIgnored private var detailTask: Task<Void, Never>?
+    @ObservationIgnored private var waitingPhoto: PHAsset?
+    @ObservationIgnored private var cloudFallback: Task<Void, Never>?
     private var displayed: PreviewKey?
-    private var previews: [PreviewKey: ThumbnailPreview] = [:]
-    @Published private(set) var previous: ThumbnailPreview?
-    @Published private(set) var next: ThumbnailPreview?
+    @ObservationIgnored private var previews: [PreviewKey: ThumbnailPreview] = [:]
+    private(set) var previous: ThumbnailPreview?
+    private(set) var next: ThumbnailPreview?
 
     func canReview(_ asset: PHAsset) -> Bool {
         displayed == PreviewKey(asset) && (asset.mediaType == .image ? image != nil : ready)
@@ -51,7 +62,9 @@ typealias PlatformImage = UIImage
     // same pixels until Photos returns the larger image. Video posters never unlock marking.
     func neighbors(of asset: PHAsset, before: PHAsset?, after: PHAsset?) {
         let window = [asset, before, after].compactMap { $0 }
+        #if os(macOS)
         setCache(window)
+        #endif
         let keys = Set(window.map(PreviewKey.init))
         for key in previews.keys where !keys.contains(key) {
             previews.removeValue(forKey: key)?.cancel()
@@ -70,11 +83,13 @@ typealias PlatformImage = UIImage
         if next !== right { next = right }
     }
 
-    private var audioActive = false
+    @ObservationIgnored private var audioActive = false
 
     func clear() {
         stop()
+        #if os(macOS)
         setCache([])
+        #endif
         previous = nil
         next = nil
         previews.values.forEach { $0.cancel() }
@@ -82,10 +97,16 @@ typealias PlatformImage = UIImage
     }
 
     private func stop() {
+        detailTask?.cancel()
+        detailTask = nil
+        cloudFallback?.cancel()
+        cloudFallback = nil
+        waitingPhoto = nil
         displayed = nil
         generation = UUID()
         requests.forEach { cache.cancelImageRequest($0) }
         requests.removeAll()
+        networkPhotoRequest = nil
         video = VideoAttempt()
         timer?.cancel()
         retryTask?.cancel()
@@ -113,6 +134,7 @@ typealias PlatformImage = UIImage
 
     func setVisible(_ visible: Bool) {
         self.visible = visible
+        if visible, let waitingPhoto { scheduleCloudFallback(waitingPhoto, token: generation) }
         if visible, waitingToRetry, let videoAsset {
             waitingToRetry = false
             requestVideo(videoAsset)
@@ -165,26 +187,80 @@ typealias PlatformImage = UIImage
         if tile?.key == key { image = tile?.image }
         if image == nil { image = previews[key]?.image }
         let token = generation
-        let video = asset.mediaType == .video
-        let preview = options.copy() as! PHImageRequestOptions
-        preview.isNetworkAccessAllowed = true
-        requests.append(cache.requestImage(for: asset, targetSize: target, contentMode: .aspectFit, options: preview) { [weak self] image, info in
-            let draft = info?[PHImageResultIsDegradedKey] as? Bool == true
-            let success = info?[PHImageErrorKey] == nil && info?[PHImageCancelledKey] as? Bool != true
-            Task { @MainActor in
-                guard let self, self.generation == token, !self.hasFinalImage else { return }
-                if let image, success, image.size.width > 0, image.size.height > 0 {
-                    self.image = image
-                    self.hasFinalImage = !draft
-                    if !video { self.ready = !draft }
-                } else if !draft && !video {
-                    self.failure = "照片加载失败，请重试"
+        if asset.mediaType == .video {
+            requestPhoto(asset, token: token, network: false)
+            videoAsset = asset
+            requestVideo(asset)
+        } else if image == nil {
+            requestPhoto(asset, token: token, network: false)
+        } else {
+            // Show the known preview immediately. Quick swipes can skip this upgrade.
+            detailTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled, let self, generation == token else { return }
+                requestPhoto(asset, token: token, network: false)
+            }
+        }
+    }
+
+    private func requestPhoto(_ asset: PHAsset, token: UUID, network: Bool) {
+        // Local and cloud reads both use the same display size.
+        let requestOptions = options.copy() as! PHImageRequestOptions
+        requestOptions.isNetworkAccessAllowed = network
+        if network {
+            requestOptions.progressHandler = { [weak self] progress, _, _, _ in
+                guard progress.isFinite else { return }
+                let value = Int(min(1, max(0, progress)) * 100)
+                Task { @MainActor in
+                    guard let self, self.generation == token, !self.failed, !self.ready,
+                          value > (self.percent ?? -1) else { return }
+                    self.percent = value
                 }
             }
-        })
-        guard video else { return }
-        videoAsset = asset
-        requestVideo(asset)
+        }
+        let request = cache.requestImage(for: asset, targetSize: target, contentMode: .aspectFit,
+                                         options: requestOptions) { [weak self] result, info in
+            let draft = info?[PHImageResultIsDegradedKey] as? Bool == true
+            let cancelled = info?[PHImageCancelledKey] as? Bool == true
+            let valid = info?[PHImageErrorKey] == nil
+            Task { @MainActor in
+                guard let self, self.generation == token, !self.hasFinalImage, !cancelled else { return }
+                if let result, valid, result.size.width > 0, result.size.height > 0 {
+                    // Keep an already rendered preview until a better version arrives.
+                    if !draft || self.image == nil { self.image = result }
+                    if !draft {
+                        self.hasFinalImage = true
+                        self.cloudFallback?.cancel()
+                        if !network, let cloud = self.networkPhotoRequest { self.cache.cancelImageRequest(cloud) }
+                        self.networkPhotoRequest = nil
+                        self.waitingPhoto = nil
+                        if asset.mediaType == .image { self.ready = true; self.failure = nil }
+                        return
+                    }
+                }
+                guard asset.mediaType == .image else { return }
+                if !network { self.scheduleCloudFallback(asset, token: token) }
+                else if !draft { self.failure = "照片加载失败，请重试" }
+            }
+        }
+        requests.append(request)
+        if network { networkPhotoRequest = request }
+    }
+
+    private func scheduleCloudFallback(_ asset: PHAsset, token: UUID) {
+        waitingPhoto = asset
+        guard visible, cloudFallback == nil else { return }
+        cloudFallback = Task { [weak self] in
+            // A local opportunistic callback can still deliver the final image.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self, generation == token, !hasFinalImage else { return }
+            guard visible else {
+                cloudFallback = nil
+                return
+            }
+            waitingPhoto = nil
+            requestPhoto(asset, token: token, network: true)
+        }
     }
 
     private func requestVideo(_ asset: PHAsset) {
@@ -295,6 +371,7 @@ typealias PlatformImage = UIImage
         syncPlayback()
     }
 
+    #if os(macOS)
     private func setCache(_ next: [PHAsset]) {
         let leaving = cached.filter { !next.contains($0) }
         let entering = next.filter { !cached.contains($0) }
@@ -302,4 +379,5 @@ typealias PlatformImage = UIImage
         if !entering.isEmpty { cache.startCachingImages(for: entering, targetSize: target, contentMode: .aspectFit, options: options) }
         cached = next
     }
+    #endif
 }

@@ -59,7 +59,10 @@ public enum ReviewAction: Equatable {
     case mark, keep, undo, previous, next, grid
 
     public static func swipe(x: Double, y: Double) -> ReviewAction? {
-        if abs(y) > abs(x) * 1.3, abs(y) > 85 { return y < 0 ? .mark : .undo }
+        if abs(y) > abs(x) * 1.3 {
+            if y > 56 { return .grid }
+            if y < -85 { return .mark }
+        }
         if abs(x) > abs(y) * 1.3, abs(x) > 48 { return x < 0 ? .keep : .previous }
         return nil
     }

@@ -32,6 +32,7 @@ import Observation
 
     let media = MediaController()
     let bookmarks = Bookmarks()
+    private let membership = AlbumMembership()
     private let library = PHPhotoLibrary.shared()
     private let defaults = UserDefaults.standard
     @ObservationIgnored private var observing = false
@@ -77,32 +78,13 @@ import Observation
         authorized = true
         if !observing { library.register(self); observing = true }
         refreshAlbums()
-        if !busy, let id = defaults.string(forKey: "pendingAlbumID"), let album = destination(id) {
+        if !busy, let id = defaults.string(forKey: "pendingAlbumID"), let album = AlbumMembership.destination(id) {
             bind(album)
         }
     }
 
-    private func matchingAlbums(_ role: ManagedAlbum = .pending) -> [PHAssetCollection] {
-        let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "title == %@", role.title)
-        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options)
-        return (0..<albums.count).map { albums.object(at: $0) }
-    }
-
-    // Re-fetch by exact name AND verify the locally bound identifier before every write.
-    private func destination(_ id: String, role: ManagedAlbum = .pending) -> PHAssetCollection? {
-        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
-        let matches = matchingAlbums(role)
-        guard matches.count == 1, let album = matches.first,
-              role.accepts(title: album.localizedTitle,
-                  regular: album.assetCollectionType == .album && album.assetCollectionSubtype == .albumRegular,
-                  editable: album.canPerform(.addContent) && album.canPerform(.removeContent),
-                  id: album.localIdentifier, boundID: id) else { return nil }
-        return album
-    }
-
     func refreshAlbums() {
-        candidates = matchingAlbums()
+        candidates = AlbumMembership.matchingAlbums()
         catalog = AlbumCatalog.load()
     }
 
@@ -130,12 +112,12 @@ import Observation
     }
 
     func bind(_ candidate: PHAssetCollection) {
-        guard !busy, let album = destination(candidate.localIdentifier) else { invalidDestination(); return }
+        guard !busy, let album = AlbumMembership.destination(candidate.localIdentifier) else { invalidDestination(); return }
         pending = album
         members = PHAsset.fetchAssets(in: album, options: nil)
         defaults.set(album.localIdentifier, forKey: "pendingAlbumID")
         let saved = defaults.string(forKey: "lastSource") ?? "all"
-        if let id = defaults.string(forKey: "temporaryAlbumID"), let bound = destination(id, role: .temporary) {
+        if let id = defaults.string(forKey: "temporaryAlbumID"), let bound = AlbumMembership.destination(id, role: .temporary) {
             bindTemporary(bound)
         }
         if saved == temporary?.localIdentifier { openTemporary() }
@@ -145,13 +127,13 @@ import Observation
 
     func createPending() async {
         guard !busy, pending == nil, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
-        candidates = matchingAlbums()
+        candidates = AlbumMembership.matchingAlbums()
         guard candidates.isEmpty else { return }
         busy = true
         do {
             let id = try await create(.pending)
             busy = false
-            guard let id, let album = destination(id) else { invalidDestination(); return }
+            guard let id, let album = AlbumMembership.destination(id) else { invalidDestination(); return }
             refreshAlbums()
             bind(album)
         } catch {
@@ -189,7 +171,7 @@ import Observation
     }
 
     private func promptTemporary(_ token: UUID?) {
-        let matches = matchingAlbums(.temporary)
+        let matches = AlbumMembership.matchingAlbums(.temporary)
         guard matches.count <= 1 else { invalidTemporary(); return }
         temporaryPrompt = TemporaryPrompt(existingID: matches.first?.localIdentifier, token: token)
     }
@@ -201,9 +183,9 @@ import Observation
         busy = true
         do {
             var id = prompt.existingID
-            if id == nil, matchingAlbums(.temporary).isEmpty { id = try await create(.temporary) }
+            if id == nil, AlbumMembership.matchingAlbums(.temporary).isEmpty { id = try await create(.temporary) }
             busy = false
-            guard let id, let album = destination(id, role: .temporary) else { invalidTemporary(); return }
+            guard let id, let album = AlbumMembership.destination(id, role: .temporary) else { invalidTemporary(); return }
             bindTemporary(album)
             if needsRefresh { needsRefresh = false; reconcile() }
             if let token = prompt.token {
@@ -261,6 +243,7 @@ import Observation
     }
 
     func closeGrid(from preview: ThumbnailPreview? = nil) {
+        guard canOperate, showsGrid else { return }
         showsGrid = false
         if let current, let assets, position > 0, position <= total {
             media.load(current, from: preview)
@@ -418,44 +401,24 @@ import Observation
                 if needsRefresh { needsRefresh = false; reconcile() }
             }
             guard media.visible, token == media.generation else { return }
-            guard let album = destination(albumID, role: role) else {
-                if role == .pending { invalidDestination() } else { invalidTemporary() }
-                return
-            }
-            let id = asset.localIdentifier
-            guard let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-                  (!(adding || isPendingView || role == .temporary) || fresh.modificationDate == asset.modificationDate),
-                  !(role == .pending && adding && protectFavorites && fresh.isFavorite),
-                  PHAsset.fetchAssets(in: album, options: nil).contains(fresh) != adding else {
-                needsRefresh = true
-                error = "照片或标记已变化，请核对当前状态。"
-                return
-            }
-            if role == .pending && adding && protectFavorites, let temporary {
-                guard let protected = destination(temporary.localIdentifier, role: .temporary) else {
-                    invalidTemporary()
-                    return
-                }
-                if PHAsset.fetchAssets(in: protected, options: nil).contains(fresh) {
-                    needsRefresh = true
-                    error = "这张已加入临时收藏，标记已取消。"
-                    return
-                }
-            }
+            let checksRevision = adding || isPendingView || role == .temporary
+            let protects = adding && role == .pending && protectFavorites
             do {
+                let (album, fresh) = try await membership.prepare(asset, albumID: albumID, role: role,
+                    adding: adding, checkRevision: checksRevision, protectFavorites: protects,
+                    temporaryID: protects ? temporary?.localIdentifier : nil)
+                // Check the UI generation again after the off-main preflight and before submission.
+                guard media.visible, media.generation == token, authorized,
+                      (role == .pending ? pending : temporary)?.localIdentifier == albumID else { return }
                 try await library.performChanges {
                     let request = PHAssetCollectionChangeRequest(for: album)
                     if adding { request?.addAssets([fresh] as NSArray) }
                     else { request?.removeAssets([fresh] as NSArray) }
                 }
-                guard token == media.generation, (role == .pending ? pending : temporary)?.localIdentifier == albumID,
-                      let latest = destination(albumID, role: role) else {
-                    if role == .pending { invalidDestination() } else { invalidTemporary() }
-                    return
-                }
-                let verified = PHAsset.fetchAssets(in: latest, options: nil)
-                guard verified.contains(fresh) == adding else {
-                    error = "无法确认相簿变更，请检查「照片」中的标记。"
+                let verified = try await membership.verify(fresh, albumID: albumID, role: role, adding: adding)
+                guard token == media.generation,
+                      (role == .pending ? pending : temporary)?.localIdentifier == albumID else {
+                    needsRefresh = true
                     return
                 }
                 if role == .temporary {
@@ -477,7 +440,12 @@ import Observation
                     let anchor = currentIndex(of: fresh, in: assets)
                     if anchor != NSNotFound { seek(anchor + (adding ? 1 : 0)) }
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch MembershipProblem.destination(let invalidRole) {
+                if invalidRole == .pending { invalidDestination() } else { invalidTemporary() }
+            } catch {
+                needsRefresh = true
+                self.error = error.localizedDescription
+            }
         }
     }
 
@@ -500,9 +468,9 @@ import Observation
 
     private func reconcile(source updated: PHFetchResult<PHAsset>? = nil) {
         guard let pending, let selected else { return }
-        guard let album = destination(pending.localIdentifier) else { invalidDestination(); return }
+        guard let album = AlbumMembership.destination(pending.localIdentifier) else { invalidDestination(); return }
         if let temporary {
-            guard let latest = destination(temporary.localIdentifier, role: .temporary) else { invalidTemporary(); return }
+            guard let latest = AlbumMembership.destination(temporary.localIdentifier, role: .temporary) else { invalidTemporary(); return }
             savedMembers = PHAsset.fetchAssets(in: latest, options: nil)
         }
         // The bound collection remains the same after a membership-only change.
@@ -553,7 +521,7 @@ extension LibraryModel {
                 needsRefresh = false
                 reconcile()
             }
-            guard token == media.generation, showsGrid, let album = destination(source) else { return }
+            guard token == media.generation, showsGrid, let album = AlbumMembership.destination(source) else { return }
             let selection = PHAsset.fetchAssets(withLocalIdentifiers: keys.map(\.identifier), options: nil)
             let snapshot = PHAsset.fetchAssets(in: album, options: nil)
             guard selection.count == keys.count,
@@ -568,7 +536,7 @@ extension LibraryModel {
                 try await library.performChanges {
                     PHAssetCollectionChangeRequest(for: album)?.removeAssets(selection)
                 }
-                guard token == media.generation, let latest = destination(source) else {
+                guard token == media.generation, let latest = AlbumMembership.destination(source) else {
                     error = "相簿已变化，请在「照片」中核对标记。"
                     return
                 }
