@@ -24,13 +24,14 @@ struct ReviewKeyboard: NSViewRepresentable {
         var fn = FnTap()
         var swipeEnabled = false
         private var gesture = PageGesture()
+        private var wheel = WheelTurn()
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             NotificationCenter.default.removeObserver(self)
-            fn.cancel()
+            cancelFn()
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(cancelFn), name: NSWindow.didResignKeyNotification, object: window)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .systemDefined, .scrollWheel]) { [weak self] event in
@@ -45,17 +46,21 @@ struct ReviewKeyboard: NSViewRepresentable {
         }
 
         private func scroll(_ event: NSEvent, token: UUID) -> Bool {
-            guard swipeEnabled, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty,
-                  !event.phase.isEmpty, !event.phase.contains(.cancelled),
-                  event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)) else {
+            guard swipeEnabled, event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)),
+                  event.momentumPhase.isEmpty, !event.phase.contains(.cancelled) else {
                 gesture = PageGesture()
                 return false
             }
-            if event.phase.contains(.began) { gesture.begin(token) }
-            // Keep the finger direction consistent with dragging, independent of Natural Scrolling.
             let sign = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
-            gesture.move(dx: Double(event.scrollingDeltaX) * sign, dy: Double(event.scrollingDeltaY))
-            if event.phase.contains(.ended), let action = gesture.finish(token) {
+            let x = Double(event.scrollingDeltaX) * sign
+            let down = Double(event.scrollingDeltaY) * sign
+            if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
+                if event.phase.contains(.began) { gesture.begin(token) }
+                if let action = gesture.move(dx: x, dy: down, generation: token) {
+                    model?.perform(action, token: token)
+                }
+                if event.phase.contains(.ended) { gesture = PageGesture() }
+            } else if abs(down) > abs(x), let action = wheel.turn(down: down, time: event.timestamp) {
                 model?.perform(action, token: token)
             }
             return true
@@ -64,7 +69,10 @@ struct ReviewKeyboard: NSViewRepresentable {
         private func handle(_ event: NSEvent) -> Bool {
             if event.type == .leftMouseDown, let window, event.window === window,
                bounds.contains(convert(event.locationInWindow, from: nil)) {
+                // Clicking to leave the search field must not also mark the photo.
+                let editing = window.firstResponder is NSTextView || window.firstResponder is NSTextField
                 window.makeFirstResponder(nil)
+                if editing { cancelFn(); return true }
             }
             guard let model, model.canOperate, model.media.visible, let token, token == model.media.generation,
                   NSApp.isActive, let window, window.isKeyWindow, NSApp.modalWindow == nil, window.attachedSheet == nil,
@@ -98,6 +106,7 @@ struct ReviewKeyboard: NSViewRepresentable {
             }
             guard mods.isEmpty else { return false }
             switch key {
+            case "t": if !event.isARepeat { model.toggleTemporary(token: token) }
             case "d": if ready && !event.isARepeat { model.perform(.mark, token: token) }
             case " ": if !event.isARepeat { model.perform(.keep, token: token) }
             case "p": if !event.isARepeat { model.media.togglePlayback() }

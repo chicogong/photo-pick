@@ -62,7 +62,8 @@ struct AlbumCatalog {
                                  children: tree(PHCollection.fetchCollections(in: folder, options: nil)))
             }
             guard let album = item as? PHAssetCollection, album.assetCollectionSubtype == .albumRegular,
-                  album.localizedTitle != PendingAlbumPolicy.title else { return nil }
+                  album.localizedTitle != ManagedAlbum.pending.title,
+                  album.localizedTitle != ManagedAlbum.temporary.title else { return nil }
             return AlbumNode(id: album.localIdentifier, title: album.localizedTitle ?? "相簿", collection: album)
         }
     }

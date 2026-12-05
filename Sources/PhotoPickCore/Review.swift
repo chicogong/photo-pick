@@ -43,21 +43,24 @@ public enum ReviewCursor {
     }
 }
 
-public enum PendingAlbumPolicy {
-    public static let title = "PhotoPick · 待删除"
+enum ManagedAlbum: String {
+    case pending = "PhotoPick · 待删除"
+    case temporary = "PhotoPick · 临时收藏"
 
-    public static func accepts(title actual: String?, regular: Bool, editable: Bool,
+    var title: String { rawValue }
+
+    func accepts(title actual: String?, regular: Bool, editable: Bool,
                                id: String, boundID: String) -> Bool {
         actual == title && regular && editable && !boundID.isEmpty && id == boundID
     }
 }
 
 public enum ReviewAction: Equatable {
-    case mark, keep, undo, previous, next
+    case mark, keep, undo, previous, next, grid
 
     public static func swipe(x: Double, y: Double) -> ReviewAction? {
         if abs(y) > abs(x) * 1.3, abs(y) > 85 { return y < 0 ? .mark : .undo }
-        if abs(x) > abs(y) * 1.3, abs(x) > 65 { return x < 0 ? .keep : .previous }
+        if abs(x) > abs(y) * 1.3, abs(x) > 48 { return x < 0 ? .keep : .previous }
         return nil
     }
 }

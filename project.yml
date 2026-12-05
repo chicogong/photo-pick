@@ -8,10 +8,10 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     GENERATE_INFOPLIST_FILE: YES
-    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'PhotoPick 读取照片和视频，仅在「PhotoPick · 待删除」相簿中添加或移出标记，不会删除原件。'
+    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'PhotoPick 读取照片和视频，仅在「PhotoPick · 待删除」和「PhotoPick · 临时收藏」相簿中加入或移出项目，不会删除原件。'
     INFOPLIST_KEY_CFBundleDisplayName: PhotoPick
-    CURRENT_PROJECT_VERSION: 3
-    MARKETING_VERSION: '0.3.0'
+    CURRENT_PROJECT_VERSION: 4
+    MARKETING_VERSION: '0.4.0'
     CODE_SIGN_STYLE: Automatic
   configs:
     Debug:

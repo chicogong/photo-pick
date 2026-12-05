@@ -53,6 +53,11 @@ import XCTest
             $0.mediaType == .image && !$0.isFavorite && !expected.contains($0.localIdentifier)
         }.prefix(100)
         XCTAssertEqual(targets.count, 100)
+        let temporary = try XCTUnwrap(model.temporary)
+        func savedIDs() -> Set<String> {
+            Set(items(PHAsset.fetchAssets(in: temporary, options: nil)).map(\.localIdentifier))
+        }
+        XCTAssertTrue(savedIDs().isEmpty)
         var elapsed: [Double] = []
         for (index, asset) in targets.enumerated() {
             let id = asset.localIdentifier
@@ -64,6 +69,32 @@ import XCTest
             }
             try await waitFor({ model.canChangeMembership }, on: model)
             XCTAssertEqual(model.current?.localIdentifier, id)
+            if index == 0 {
+                let initial = model.media.generation
+                model.toggleTemporary(token: initial)
+                model.toggleTemporary(token: initial)
+                try await waitFor({ !model.busy }, on: model)
+                XCTAssertEqual(savedIDs(), [id])
+                XCTAssertEqual(pendingIDs(), expected)
+                XCTAssertEqual(model.current?.localIdentifier, id)
+                model.perform(.mark, token: model.media.generation)
+                XCTAssertFalse(model.busy)
+                model.toggleTemporary(token: model.media.generation)
+                try await waitFor({ !model.busy }, on: model)
+                XCTAssertTrue(savedIDs().isEmpty)
+                // No yield between displaying the cached thumbnail and issuing the mark.
+                let tile = ThumbnailPreview()
+                tile.load(asset)
+                try await waitFor({ tile.image != nil }, on: model)
+                model.openGrid()
+                model.closeGrid(from: tile)
+                model.media.setVisible(true)
+                XCTAssertFalse(model.media.ready)
+                XCTAssertTrue(model.canChangeMembership)
+                XCTAssertFalse(model.media.canReview(targets[targets.startIndex + 1]))
+                model.toggleTemporary(token: initial)
+                XCTAssertFalse(model.busy)
+            }
             let token = model.media.generation
             let start = ProcessInfo.processInfo.systemUptime
             model.perform(.mark, token: token)
@@ -85,6 +116,7 @@ import XCTest
         }
         XCTAssertEqual(expected.count, 92)
         XCTAssertEqual(pendingIDs(), expected)
+        XCTAssertTrue(savedIDs().isEmpty)
         XCTAssertEqual(inventory(), before)
         elapsed.sort()
         print("Simulator mark and readback (10ms polling): p50=\(Int(elapsed[49]))ms p95=\(Int(elapsed[94]))ms")

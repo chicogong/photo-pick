@@ -11,12 +11,12 @@ extension ReviewAction {
     }
 
     static func horizontalSwipe(x: Double, y: Double) -> Self? {
-        guard abs(x) > 65 && abs(x) > abs(y) * 1.3 else { return nil }
+        guard abs(x) > 48 && abs(x) > abs(y) * 1.3 else { return nil }
         return x < 0 ? .next : .previous
     }
 }
 
-/// One horizontal turn per finger gesture. Never process inertial scroll events.
+/// Fire at the threshold, then disarm until a fresh finger-down event.
 struct PageGesture {
     private var origin: UUID?
     private var x = 0.0
@@ -27,15 +27,46 @@ struct PageGesture {
         origin = generation
     }
 
-    mutating func move(dx: Double, dy: Double) {
+    mutating func move(dx: Double, dy: Double, generation: UUID) -> ReviewAction? {
+        guard origin == generation else { origin = nil; return nil }
         x += dx
         y += dy
+        if abs(y) > 85, abs(y) > abs(x) * 1.3 {
+            origin = nil
+            return y > 0 ? .grid : nil
+        }
+        guard let action = ReviewAction.horizontalSwipe(x: x, y: y) else { return nil }
+        origin = nil
+        return action
     }
+}
 
-    mutating func finish(_ generation: UUID) -> ReviewAction? {
-        defer { self = PageGesture() }
-        guard origin == generation else { return nil }
-        return ReviewAction.horizontalSwipe(x: x, y: y)
+struct WheelTurn {
+    private var lastTime = -Double.infinity
+    mutating func turn(down: Double, time: Double) -> ReviewAction? {
+        guard down != 0, time - lastTime >= 0.12 else { return nil }
+        lastTime = time
+        return down > 0 ? .next : .previous
+    }
+}
+
+/// A click must begin and end on the same photo. Even an out-and-back drag
+/// must never turn into a mark.
+struct ReviewPress {
+    let token: UUID
+    let secondary: Bool
+    let canMark: Bool
+    let start: Double
+    var dragged = false
+
+    func release(on generation: UUID, secondary: Bool, canMark: Bool,
+                 time: Double, dx: Double, dy: Double) -> ReviewAction? {
+        guard token == generation, self.secondary == secondary, time >= start else { return nil }
+        if dragged || hypot(dx, dy) > 6 {
+            return secondary ? nil : ReviewAction.horizontalSwipe(x: dx, y: dy)
+        }
+        guard time - start < 0.7 else { return nil }
+        return secondary ? .next : (self.canMark && canMark ? .mark : nil)
     }
 }
 

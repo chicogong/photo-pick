@@ -53,8 +53,8 @@ import Photos
     private func tile(_ asset: PHAsset, at index: Int) -> some View {
         let marked = model.isMarked(asset)
         return ThumbnailTile(asset: asset, index: index, selected: model.current?.localIdentifier == asset.localIdentifier,
-                             marked: marked) {
-            if model.jump(to: asset, in: source) { close() }
+                             marked: marked) { preview in
+            if model.jump(to: asset, in: source) { model.closeGrid(from: preview) }
             else { model.error = "此项目或相簿已变化，请重新选择。" }
         }.id(asset.localIdentifier)
     }
@@ -101,11 +101,11 @@ import Photos
     let index: Int
     let selected: Bool
     let marked: Bool
-    let select: () -> Void
+    let select: (ThumbnailPreview) -> Void
     @StateObject private var preview = ThumbnailPreview()
 
     var body: some View {
-        Button(action: select) { artwork }
+        Button { select(preview) } label: { artwork }
             .buttonStyle(.plain).disabled(marked)
             .accessibilityIdentifier("tile-\(index)")
             .accessibilityLabel("第 \(index + 1) 项" + (marked ? "，已标记" : ""))

@@ -38,14 +38,48 @@ typealias PlatformImage = UIImage
     private var observations: [NSObjectProtocol] = []
     private var statusObservation: NSKeyValueObservation?
     private var hasFinalImage = false
+    private var displayed: PreviewKey?
+    private var previews: [PreviewKey: ThumbnailPreview] = [:]
+    @Published private(set) var previous: ThumbnailPreview?
+    @Published private(set) var next: ThumbnailPreview?
+
+    func canReview(_ asset: PHAsset) -> Bool {
+        displayed == PreviewKey(asset) && (asset.mediaType == .image ? image != nil : ready)
+    }
+
+    // Only three references survive a turn. Moving in either direction reuses the exact
+    // same pixels until Photos returns the larger image. Video posters never unlock marking.
+    func neighbors(of asset: PHAsset, before: PHAsset?, after: PHAsset?) {
+        let window = [asset, before, after].compactMap { $0 }
+        let keys = Set(window.map(PreviewKey.init))
+        for key in previews.keys where !keys.contains(key) {
+            previews.removeValue(forKey: key)?.cancel()
+        }
+        for item in window where previews[PreviewKey(item)] == nil {
+            let small = ThumbnailPreview()
+            previews[PreviewKey(item)] = small
+            small.load(item, size: 384) { [weak self] key, image in
+                guard let self, self.displayed == key, self.image == nil else { return }
+                self.image = image
+            }
+        }
+        previous = before.flatMap { previews[PreviewKey($0)] }
+        next = after.flatMap { previews[PreviewKey($0)] }
+    }
+
     private var audioActive = false
 
     func clear() {
         stop()
         setCache([])
+        previous = nil
+        next = nil
+        previews.values.forEach { $0.cancel() }
+        previews.removeAll()
     }
 
     private func stop() {
+        displayed = nil
         generation = UUID()
         requests.forEach { cache.cancelImageRequest($0) }
         requests.removeAll()
@@ -121,8 +155,12 @@ typealias PlatformImage = UIImage
         #endif
     }
 
-    func load(_ asset: PHAsset) {
+    func load(_ asset: PHAsset, from tile: ThumbnailPreview? = nil) {
         stop()
+        let key = PreviewKey(asset)
+        displayed = key
+        if tile?.key == key { image = tile?.image }
+        if image == nil { image = previews[key]?.image }
         let token = generation
         let video = asset.mediaType == .video
         let preview = options.copy() as! PHImageRequestOptions
@@ -132,7 +170,7 @@ typealias PlatformImage = UIImage
             let success = info?[PHImageErrorKey] == nil && info?[PHImageCancelledKey] as? Bool != true
             Task { @MainActor in
                 guard let self, self.generation == token, !self.hasFinalImage else { return }
-                if let image, success {
+                if let image, success, image.size.width > 0, image.size.height > 0 {
                     self.image = image
                     self.hasFinalImage = !draft
                     if !video { self.ready = !draft }

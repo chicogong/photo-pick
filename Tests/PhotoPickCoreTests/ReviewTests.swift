@@ -14,9 +14,9 @@ final class ReviewTests: XCTestCase {
 extension ReviewTests {
     func testOnlyExactBoundOrdinaryAlbumIsWritable() {
         func valid(_ name: String?, _ id: String = "bound", _ regular: Bool = true, _ editable: Bool = true) -> Bool {
-            PendingAlbumPolicy.accepts(title: name, regular: regular, editable: editable, id: id, boundID: "bound")
+            ManagedAlbum.pending.accepts(title: name, regular: regular, editable: editable, id: id, boundID: "bound")
         }
-        let title = PendingAlbumPolicy.title
+        let title = ManagedAlbum.pending.title
         XCTAssertTrue(valid(title))
         XCTAssertFalse(valid(nil))
         XCTAssertFalse(valid("待删除"))

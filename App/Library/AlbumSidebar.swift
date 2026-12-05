@@ -19,6 +19,8 @@ import Photos
         if let album = model.pending {
             nodes.append(AlbumNode(id: album.localIdentifier, title: "待删除", icon: "tray", collection: album))
         }
+        nodes.append(AlbumNode(id: model.temporary?.localIdentifier ?? "temporary",
+                               title: "临时收藏", icon: "bookmark", collection: model.temporary))
         return nodes
     }
 
@@ -56,10 +58,14 @@ import Photos
         let folder = entry.node.children != nil
         let open = expanded.contains(entry.id)
         let pending = model.pending?.localIdentifier == entry.id
+        let temporary = entry.id == (model.temporary?.localIdentifier ?? "temporary")
         let selected = model.selected?.id == entry.id
         return Button {
             if folder {
                 if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+            } else if temporary {
+                model.openTemporary()
+                if model.isTemporaryView { column = .detail }
             } else {
                 model.select(entry.node)
                 column = .detail
@@ -85,7 +91,7 @@ import Photos
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!folder && model.busy)
-        .accessibilityIdentifier(pending ? "pending" : entry.id)
+        .accessibilityIdentifier(pending ? "pending" : (temporary ? "temporary" : entry.id))
         .accessibilityValue(folder ? (open ? "已展开" : "已折叠") : "")
         .listRowInsets(EdgeInsets())
         .listRowBackground(selected ? accent.opacity(0.15) : Color.clear)
@@ -101,6 +107,7 @@ import Photos
 
     private func progress(_ id: String, pending: Bool) -> String? {
         if pending { return model.pendingCount.formatted() }
+        if id == model.temporary?.localIdentifier { return model.temporaryCount.formatted() }
         guard let cursor = model.bookmarks[id] else { return nil }
         if cursor.completed { return "已看完" }
         return cursor.index > 0 ? "第 \((cursor.index + 1).formatted()) 项" : nil

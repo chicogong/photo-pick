@@ -15,15 +15,53 @@ final class BrowsingTests: XCTestCase {
         let id = UUID()
         var swipe = PageGesture()
         swipe.begin(id)
-        swipe.move(dx: -40, dy: 10)
-        swipe.move(dx: -40, dy: -1)
-        XCTAssertEqual(swipe.finish(id), .next)
-        XCTAssertNil(swipe.finish(id))
+        XCTAssertNil(swipe.move(dx: -40, dy: 10, generation: id))
+        XCTAssertEqual(swipe.move(dx: -15, dy: -1, generation: id), .next)
+        XCTAssertNil(swipe.move(dx: -200, dy: 0, generation: id))
         swipe.begin(id)
-        swipe.move(dx: 80, dy: 0)
-        XCTAssertNil(swipe.finish(UUID()))
+        XCTAssertNil(swipe.move(dx: 80, dy: 0, generation: UUID()))
+        swipe.begin(id)
+        XCTAssertEqual(swipe.move(dx: 3, dy: 110, generation: id), .grid)
+        swipe.begin(id)
+        XCTAssertNil(swipe.move(dx: 0, dy: -100, generation: id))
+        XCTAssertNil(swipe.move(dx: 200, dy: 0, generation: id))
         XCTAssertNil(ReviewAction.horizontalSwipe(x: -150, y: -145))
         XCTAssertEqual(ReviewAction.horizontalSwipe(x: 90, y: 3), .previous)
+    }
+
+    func testWheelBurstAndPhysicalDirection() {
+        var wheel = WheelTurn()
+        XCTAssertEqual(wheel.turn(down: 1, time: 1), .next)
+        XCTAssertNil(wheel.turn(down: 20, time: 1.05))
+        XCTAssertEqual(wheel.turn(down: -4, time: 1.2), .previous)
+    }
+
+    func testClickRequiresSamePhotoAtBothEndsAndNoDrag() {
+        let id = UUID()
+        func click(_ end: UUID, down: Bool = true, up: Bool = true, right: Bool = false,
+                   dragged: Bool = false, dx: Double = 0, seconds: Double = 0.1) -> ReviewAction? {
+            ReviewPress(token: id, secondary: right, canMark: down, start: 0, dragged: dragged)
+                .release(on: end, secondary: right, canMark: up, time: seconds, dx: dx, dy: 0)
+        }
+        XCTAssertEqual(click(id), .mark)
+        XCTAssertEqual(click(id, down: false, up: false, right: true), .next)
+        XCTAssertNil(click(UUID()))
+        XCTAssertNil(click(id, down: false))
+        XCTAssertNil(click(id, up: false))
+        XCTAssertNil(click(id, dragged: true))
+        XCTAssertNil(click(id, seconds: 1))
+        XCTAssertNil(click(id, dx: 7))
+        XCTAssertEqual(click(id, dx: 70), .previous)
+    }
+
+    func testDedicatedAlbumsCannotBeInterchanged() {
+        for role in [ManagedAlbum.pending, .temporary] {
+            for name in [ManagedAlbum.pending.title, ManagedAlbum.temporary.title] {
+                XCTAssertEqual(role.accepts(title: name, regular: true, editable: true, id: "a", boundID: "a"),
+                               name == role.title)
+                XCTAssertFalse(role.accepts(title: name, regular: true, editable: true, id: "b", boundID: "a"))
+            }
+        }
     }
 
     func testIndependentSourcesSurviveReopeningAndUpgrade() {

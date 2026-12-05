@@ -5,6 +5,8 @@ import Photos
     @ObservedObject var model: LibraryModel
     @ObservedObject var media: MediaController
     @Environment(\.scenePhase) private var phase
+    @GestureState private var pull: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
@@ -13,7 +15,7 @@ import Photos
         let token = media.generation
         VStack(spacing: 0) {
             if model.showsGrid, let assets = model.assets, let source = model.selected {
-                ThumbnailGrid(model: model, assets: assets, source: source.id, close: model.closeGrid)
+                ThumbnailGrid(model: model, assets: assets, source: source.id, close: { model.closeGrid() })
                     .id(source.id)
             } else if model.selected != nil {
                 header
@@ -74,7 +76,18 @@ import Photos
             }
             .disabled(!model.canOperate)
             #endif
-            if model.busy { ProgressView().controlSize(.small) }
+            if !model.isPendingView {
+                let token = media.generation
+                Button { model.toggleTemporary(token: token) } label: {
+                    Image(systemName: model.isSaved ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(model.isSaved ? accent : Color.primary)
+                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                }
+                .id(token).buttonStyle(.plain).disabled(!model.canReview)
+                .accessibilityLabel(model.isSaved ? "移出临时收藏" : "加入临时收藏")
+                .accessibilityIdentifier("save")
+                .help(model.isSaved ? "移出临时收藏（T）" : "加入临时收藏（T）")
+            }
             Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("待删除 \(model.pendingCount)").accessibilityIdentifier("count")
@@ -107,20 +120,30 @@ import Photos
                     if model.total > 0 { Button("从头浏览") { model.restart() }.buttonStyle(.bordered) }
                 }.foregroundStyle(.white).environment(\.colorScheme, .dark)
             } else {
-                if let image = media.image {
-                    #if os(macOS)
-                    Image(nsImage: image).resizable().scaledToFit().scaleEffect(zoom)
-                    #else
-                    Image(uiImage: image).resizable().scaledToFit().scaleEffect(zoom)
-                    #endif
+                GeometryReader { geometry in
+                    let size = geometry.size
+                    let compact = size.width < 560 && size.height > size.width
+                    let previews = zoom == 1 && model.total > 1
+                    let side = previews && !compact ? min(220, size.width * 0.145) : 0
+                    let strip: CGFloat = previews && compact ? 62 : 0
+                    ZStack {
+                        canvas(token)
+                            .frame(width: size.width - 2 * side, height: size.height - strip)
+                            .offset(y: -strip / 2)
+                        if previews {
+                            HStack(spacing: 0) {
+                                neighbor(media.previous, action: .previous, token: token)
+                                    .frame(width: compact ? 96 : side)
+                                Spacer(minLength: 0)
+                                neighbor(media.next, action: .next, token: token)
+                                    .frame(width: compact ? 96 : side)
+                            }
+                            .frame(height: compact ? strip : min(340, size.height * 0.58))
+                            .offset(y: compact ? (size.height - strip) / 2 : 0)
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
                 }
-                if let player = media.player {
-                    let attempt = media.video.id
-                    Movie(player: player) { media.displayedVideo(attempt) }.id(attempt)
-                        .background(Color(white: 0.055)).opacity(media.ready ? 1 : 0.01)
-                        .allowsHitTesting(false)
-                }
-                if !media.ready { loadingStatus(token) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -129,23 +152,74 @@ import Photos
             if model.current?.mediaType == .image { zoom = min(5, max(1, initialZoom * value.magnification)) }
         }.onEnded { _ in initialZoom = zoom })
         #if os(iOS)
-        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
-            guard zoom == 1, value.startLocation.x > 24,
-                  let action = ReviewAction.swipe(x: value.translation.width, y: value.translation.height) else { return }
-            model.perform(action, token: token)
-        })
-        #else
-        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
-            guard zoom == 1, let action = ReviewAction.horizontalSwipe(
-                x: value.translation.width, y: value.translation.height) else { return }
-            model.perform(action, token: token)
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 12)
+            .updating($pull) { value, offset, _ in
+                guard zoom == 1, !reduceMotion, value.startLocation.x > 24,
+                      abs(value.translation.width) > 1.3 * abs(value.translation.height) else { return }
+                offset = min(70, max(-70, value.translation.width * 0.5))
+            }
+            .onEnded { value in
+                guard zoom == 1, value.startLocation.x > 24,
+                      let action = ReviewAction.swipe(x: value.translation.width, y: value.translation.height) else { return }
+                model.perform(action, token: token)
+            })
         #endif
-        // Changing the media identity cancels any gesture that started on a different asset.
         .id(token)
         #if os(macOS)
         .background(ReviewKeyboard(model: model, token: token, ready: model.canChangeMembership, swipeEnabled: zoom == 1))
         #endif
+    }
+
+    @ViewBuilder private func neighbor(_ preview: ThumbnailPreview?, action: ReviewAction, token: UUID) -> some View {
+        if let preview {
+            let name = action == .previous ? "上一张" : "下一张"
+            Button { model.perform(action, token: token) } label: {
+                SidePreview(preview: preview, previous: action == .previous)
+            }
+            .buttonStyle(.plain).disabled(!model.canOperate).accessibilityLabel(name)
+            .accessibilityIdentifier(action == .previous ? "preview-previous" : "preview-next").help(name)
+        } else { Color.clear.allowsHitTesting(false) }
+    }
+
+    private func canvas(_ token: UUID) -> some View {
+        ZStack {
+            if let image = media.image {
+                Image(preview: image).resizable().scaledToFit().scaleEffect(zoom).offset(x: pull)
+            }
+            if let player = media.player {
+                let attempt = media.video.id
+                Movie(player: player) { media.displayedVideo(attempt) }.id(attempt)
+                    .background(Color(white: 0.055)).opacity(media.ready ? 1 : 0.01)
+                    .offset(x: pull).allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+        #if os(macOS)
+        .overlay {
+            ReviewMouse(token: token, canMark: model.canChangeMembership && !model.isPendingView,
+                        enabled: zoom == 1 && model.canOperate && media.visible, perform: model.perform)
+                .help(model.isPendingView ? "右键下一张" : "左键标记待删除 · 右键下一张")
+        }
+        #endif
+        .overlay {
+            if !media.ready && (media.image == nil || model.current?.mediaType == .video) {
+                loadingStatus(token)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if !media.ready, media.image != nil, model.current?.mediaType == .image {
+                HStack(spacing: 6) {
+                    Text(media.failed ? "仅有预览" : "预览")
+                    if media.failed {
+                        Button("重试") {
+                            if token == media.generation, let current = model.current { media.load(current) }
+                        }.buttonStyle(.plain).disabled(!model.canOperate)
+                    }
+                }
+                .font(.caption).foregroundStyle(.white).padding(8)
+                .background(.black.opacity(0.55), in: Capsule()).padding(8)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if media.player != nil, !media.failed {
                 HStack(spacing: 0) {
@@ -187,9 +261,9 @@ import Photos
 
     private func controls(_ token: UUID) -> some View {
         let reviewing = model.isPendingView
-        let protected = !reviewing && model.protectFavorites && model.current?.isFavorite == true
+        let protected = !reviewing && model.isProtected
         #if os(macOS)
-        let hints = ["⌘ Z", "Fn / D", "空格"]
+        let hints = ["⌘ Z", "主图左键 · Fn / D", "空格 · 右键翻页"]
         #else
         let hints = ["下滑", "上滑", "左滑"]
         #endif
@@ -219,5 +293,41 @@ import Photos
             Text(hint).font(.caption).opacity(0.8)
         }
         .lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity, minHeight: 42)
+    }
+}
+
+private extension Image {
+    init(preview: PlatformImage) {
+        #if os(macOS)
+        self.init(nsImage: preview)
+        #else
+        self.init(uiImage: preview)
+        #endif
+    }
+}
+
+@MainActor private struct SidePreview: View {
+    @ObservedObject var preview: ThumbnailPreview
+    let previous: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if previous { chevron }
+            Group {
+                if let image = preview.image {
+                    Image(preview: image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 6)).opacity(0.72)
+                } else {
+                    Image(systemName: preview.cloud ? "icloud" : "photo").foregroundStyle(.white.opacity(0.5))
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !previous { chevron }
+        }
+        .padding(6).contentShape(Rectangle())
+    }
+
+    private var chevron: some View {
+        Image(systemName: previous ? "chevron.left" : "chevron.right")
+            .font(.caption.bold()).foregroundStyle(.white.opacity(0.65))
     }
 }

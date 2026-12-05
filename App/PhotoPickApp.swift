@@ -38,6 +38,21 @@ let accent = Color(red: 0.015, green: 0.47, blue: 0.50)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refreshAccess() }
         }
+        .alert(ManagedAlbum.temporary.title, isPresented: Binding(
+            get: { model.temporaryPrompt != nil },
+            set: { if !$0 { model.temporaryPrompt = nil } }
+        ), presenting: model.temporaryPrompt) { prompt in
+            Button(prompt.existingID == nil ? "创建临时收藏相簿" : "使用已有相簿") {
+                Task {
+                    await model.confirmTemporary(prompt)
+                    if model.isTemporaryView { column = .detail }
+                }
+            }
+            Button("取消", role: .cancel) { model.temporaryPrompt = nil }
+        } message: { prompt in
+            Text((prompt.token == nil ? "" : "将当前项目加入临时收藏。") +
+                 "这是普通相簿，不改变系统爱心。已在其他设备创建？请等 iCloud 照片同步后再使用已有相簿。")
+        }
         .alert("PhotoPick", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("好") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -62,7 +77,7 @@ let accent = Color(red: 0.015, green: 0.47, blue: 0.50)
                 Text("需要完全访问图库。标记只加入待删除相簿，原件始终保留。")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text(PendingAlbumPolicy.title).font(.title2.bold())
+                Text(ManagedAlbum.pending.title).font(.title2.bold())
                 Text("所有标记都放在这个相簿里，原件始终保留。").foregroundStyle(.secondary)
                 if model.candidates.count == 1, let album = model.candidates.first {
                     Button("使用已有相簿") { model.bind(album) }
