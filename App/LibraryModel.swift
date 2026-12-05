@@ -294,6 +294,7 @@ struct AlbumNode: Identifiable {
             guard let album = destination(albumID) else { invalidDestination(); return }
             let id = asset.localIdentifier
             guard let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+                  !adding || fresh.modificationDate == asset.modificationDate,
                   !(adding && protectFavorites && fresh.isFavorite),
                   PHAsset.fetchAssets(in: album, options: nil).contains(fresh) != adding else {
                 needsRefresh = true

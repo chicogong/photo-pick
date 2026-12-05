@@ -13,7 +13,10 @@ import XCTest
 
     private func expect(_ element: XCUIElement, _ predicate: NSPredicate) {
         let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 20), .completed, "\(element) \(predicate)")
+        if XCTWaiter.wait(for: [condition], timeout: 12) != .completed {
+            capture("unexpected-state")
+            XCTFail("\(element) \(predicate)\n\(app.debugDescription)")
+        }
     }
 
     private func count(_ expected: Int) {
@@ -37,6 +40,13 @@ import XCTest
         try XCTSkipUnless(ProcessInfo.processInfo.environment["PHOTOPICK_DISPOSABLE"] == "YES")
         continueAfterFailure = false
         app.launch()
+        ready("允许访问照片").tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let fullAccess = springboard.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Allow Full Access", "Allow Access to All Photos", "允许完全访问"]
+        )).firstMatch
+        XCTAssertTrue(fullAccess.waitForExistence(timeout: 15), springboard.alerts.debugDescription)
+        fullAccess.tap()
         ready("创建待删除相簿").tap()
         _ = ready("mark")
         count(0)

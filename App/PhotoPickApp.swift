@@ -43,9 +43,17 @@ private let accent = Color(red: 0.17, green: 0.46, blue: 0.41)
         } message: { Text(model.error ?? "") }
     }
 
+    private var brand: Image {
+        #if os(macOS)
+        Image(nsImage: NSImage(named: "Brand") ?? NSApp.applicationIconImage)
+        #else
+        Image("Brand")
+        #endif
+    }
+
     private var setup: some View {
         VStack(spacing: 20) {
-            Image("Brand").resizable().frame(width: 88, height: 88).accessibilityHidden(true)
+            brand.resizable().frame(width: 88, height: 88).accessibilityHidden(true)
             if !model.authorized {
                 Text("PhotoPick").font(.system(.largeTitle, design: .rounded).bold())
                 Text("轻松筛选，留下值得保留的照片。").foregroundStyle(.secondary)
@@ -143,7 +151,7 @@ private let accent = Color(red: 0.17, green: 0.46, blue: 0.41)
             if model.selected != nil {
                 header
                 stage(token)
-                controls(token)
+                controls(token).id(token)
             } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.stack") }
         }
         .navigationTitle(model.selected?.title ?? "PhotoPick")
