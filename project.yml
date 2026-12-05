@@ -50,6 +50,17 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chicogong.photopick.simulatortests
         TEST_TARGET_NAME: PhotoPickiOS
+  AlbumIntegrityTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/PhotoKit]
+    dependencies:
+      - target: PhotoPickiOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chicogong.photopick.albumtests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/PhotoPick.app/PhotoPick
+        BUNDLE_LOADER: $(TEST_HOST)
 schemes:
   PhotoPickMac:
     build:
@@ -62,3 +73,4 @@ schemes:
     test:
       targets:
         - SimulatorTests
+        - AlbumIntegrityTests
