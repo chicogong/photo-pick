@@ -1,0 +1,130 @@
+import SwiftUI
+import Photos
+
+@MainActor struct AlbumSidebar: View {
+    @ObservedObject var model: LibraryModel
+    @Binding var column: NavigationSplitViewColumn
+    @Binding var expanded: Set<String>
+    @State private var search = ""
+
+    private struct Row: Identifiable {
+        let node: AlbumNode
+        let title: String
+        var depth = 0
+        var id: String { node.id }
+    }
+
+    private var library: [AlbumNode] {
+        var nodes = Array(model.nodes.prefix(3))
+        if let album = model.pending {
+            nodes.append(AlbumNode(id: album.localIdentifier, title: "待删除", collection: album))
+        }
+        return nodes
+    }
+
+    var body: some View {
+        List {
+            if search.isEmpty {
+                Section("图库") {
+                    ForEach(library) { node in row(Row(node: node, title: node.title)) }
+                }
+                Section("我的相簿") {
+                    ForEach(rows(Array(model.nodes.dropFirst(3)))) { row($0) }
+                }
+            } else {
+                ForEach(rows(library + model.nodes.dropFirst(3))) { row($0) }
+            }
+        }
+        .navigationTitle("相簿")
+        .searchable(text: $search, prompt: "搜索相簿")
+        .toolbar {
+            Button { model.refreshAlbums() } label: { Label("刷新相簿", systemImage: "arrow.clockwise") }
+        }
+        .onChange(of: model.selected?.id, initial: true) { _, id in
+            if let id, let path = ancestors(of: id, in: model.nodes) { expanded.formUnion(path) }
+        }
+    }
+
+    // Each row is one button, including its leading indentation, chevron and empty space.
+    private func row(_ entry: Row) -> some View {
+        let folder = entry.node.children != nil
+        let open = expanded.contains(entry.id)
+        let pending = model.pending?.localIdentifier == entry.id
+        let selected = model.selected?.id == entry.id
+        let symbols = ["all": "photo.stack", "videos": "video", "screenshots": "viewfinder"]
+        let icon = folder ? "folder" : (pending ? "tray" : symbols[entry.id] ?? "rectangle.stack")
+        return Button {
+            if folder {
+                if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+            } else {
+                model.select(entry.node)
+                column = .detail
+            }
+            #if os(macOS)
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            #endif
+        } label: {
+            HStack(spacing: 7) {
+                if folder {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.caption.bold()).foregroundStyle(.secondary).frame(width: 12)
+                }
+                Image(systemName: icon).foregroundStyle(accent).frame(width: 20)
+                Text(entry.title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let value = progress(entry.id, pending: pending) {
+                    Text(value).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
+            }
+            .padding(.leading, 10 + CGFloat(min(entry.depth, 5) * 17)).padding(.trailing, 10)
+            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!folder && model.busy)
+        .accessibilityIdentifier(pending ? "pending" : entry.id)
+        .accessibilityValue(folder ? (open ? "已展开" : "已折叠") : "")
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(selected ? accent.opacity(0.15) : Color.clear)
+    }
+
+    private var rowHeight: CGFloat {
+        #if os(macOS)
+        return 32
+        #else
+        return 46
+        #endif
+    }
+
+    private func progress(_ id: String, pending: Bool) -> String? {
+        if pending { return model.pendingCount.formatted() }
+        guard let cursor = model.bookmarks[id] else { return nil }
+        if cursor.completed { return "已看完" }
+        return cursor.index > 0 ? "第 \((cursor.index + 1).formatted()) 项" : nil
+    }
+
+    private func rows(_ nodes: [AlbumNode], depth: Int = 0, path: String = "") -> [Row] {
+        var result: [Row] = []
+        for node in nodes {
+            let fullTitle = path + node.title
+            if search.isEmpty { result.append(Row(node: node, title: node.title, depth: depth)) }
+            if let children = node.children {
+                if !search.isEmpty || expanded.contains(node.id) {
+                    result += rows(children, depth: depth + 1, path: fullTitle + " / ")
+                }
+            } else if !search.isEmpty && fullTitle.localizedCaseInsensitiveContains(search) {
+                result.append(Row(node: node, title: fullTitle))
+            }
+        }
+        return result
+    }
+
+    private func ancestors(of id: String, in nodes: [AlbumNode]) -> [String]? {
+        for node in nodes {
+            if node.id == id { return [] }
+            if let children = node.children, let path = ancestors(of: id, in: children) {
+                return [node.id] + path
+            }
+        }
+        return nil
+    }
+}

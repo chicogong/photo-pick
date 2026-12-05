@@ -10,8 +10,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'PhotoPick 读取照片和视频，仅在「PhotoPick · 待删除」相簿中添加或移出标记，不会删除原件。'
     INFOPLIST_KEY_CFBundleDisplayName: PhotoPick
-    CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: 2
+    MARKETING_VERSION: '0.2.0'
     CODE_SIGN_STYLE: Automatic
   configs:
     Debug:

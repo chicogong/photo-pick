@@ -94,6 +94,33 @@ import XCTest
         count(0)
         _ = ready("mark")
         XCTAssertTrue(app.buttons["暂停"].exists)
+
+        // Return to the album we left earlier, navigate back, then explicitly restart.
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("all").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, second)
+        swipe(140, 0)
+        expect(position, NSPredicate(format: "label == %@", first))
+        ready("keep").tap()
+        ready("restart").tap()
+        XCTAssertEqual(position.label, first)
+
+        // Pending is an ordinary source with its own cursor, even after relaunch.
+        ready("mark").tap()
+        count(1)
+        ready("mark").tap()
+        count(2)
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("pending").tap()
+        _ = ready("mark")
+        ready("keep").tap()
+        expect(position, NSPredicate(format: "label == '2 / 2'"))
+        app.terminate()
+        app.launch()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, "2 / 2")
+        count(2)
     }
 }
 #endif

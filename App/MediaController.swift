@@ -12,7 +12,15 @@ typealias PlatformImage = UIImage
     @Published private(set) var image: PlatformImage?
     @Published private(set) var player: AVPlayer?
     @Published private(set) var ready = false
-    @Published private(set) var failed = false
+    @Published private(set) var failure: String?
+    @Published private(set) var video = VideoAttempt()
+    @Published private(set) var percent: Int?
+    @Published private(set) var slow = false
+    private var timer: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var videoAsset: PHAsset?
+    private var waitingToRetry = false
+    var failed: Bool { failure != nil }
     @Published private(set) var muted = false
     @Published private(set) var paused = false
     @Published private(set) var visible = false
@@ -41,6 +49,22 @@ typealias PlatformImage = UIImage
         generation = UUID()
         requests.forEach { cache.cancelImageRequest($0) }
         requests.removeAll()
+        video = VideoAttempt()
+        timer?.cancel()
+        retryTask?.cancel()
+        videoAsset = nil
+        waitingToRetry = false
+        detachPlayer()
+        image = nil
+        ready = false
+        hasFinalImage = false
+        failure = nil
+        percent = nil
+        slow = false
+        paused = false
+    }
+
+    private func detachPlayer() {
         observations.forEach { NotificationCenter.default.removeObserver($0) }
         observations.removeAll()
         statusObservation = nil
@@ -48,15 +72,14 @@ typealias PlatformImage = UIImage
         player?.replaceCurrentItem(with: nil)
         player = nil
         releaseAudio()
-        image = nil
-        ready = false
-        hasFinalImage = false
-        failed = false
-        paused = false
     }
 
     func setVisible(_ visible: Bool) {
         self.visible = visible
+        if visible, waitingToRetry, let videoAsset {
+            waitingToRetry = false
+            requestVideo(videoAsset)
+        }
         syncPlayback()
     }
 
@@ -114,51 +137,118 @@ typealias PlatformImage = UIImage
                     self.hasFinalImage = !draft
                     if !video { self.ready = !draft }
                 } else if !draft && !video {
-                    self.fail(token)
+                    self.failure = "照片加载失败，请重试"
                 }
             }
         })
         guard video else { return }
-        let videoOptions = PHVideoRequestOptions()
-        videoOptions.isNetworkAccessAllowed = true
-        requests.append(cache.requestPlayerItem(forVideo: asset, options: videoOptions) { [weak self] item, _ in
+        videoAsset = asset
+        requestVideo(asset)
+    }
+
+    private func requestVideo(_ asset: PHAsset) {
+        let attempt = video.id
+        percent = nil
+        slow = false
+        watchForDelay(attempt)
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.version = .current
+        options.progressHandler = { [weak self] progress, _, _, _ in
+            guard progress.isFinite else { return }
+            let value = Int(min(1, max(0, progress)) * 100)
             Task { @MainActor in
-                guard let self, self.generation == token else { return }
-                guard let item else { self.fail(token); return }
-                self.play(item, token: token)
+                guard let self, self.video.id == attempt, !self.failed, !self.ready,
+                      value > (self.percent ?? -1) else { return }
+                self.percent = value
+                self.slow = false
+                self.watchForDelay(attempt)
             }
-        })
+        }
+        let receive: (AVPlayerItem?, [AnyHashable: Any]?) -> Void = { [weak self] item, info in
+            let cancelled = info?[PHImageCancelledKey] as? Bool == true
+            let error = info?[PHImageErrorKey] as? Error
+            let inCloud = info?[PHImageResultIsInCloudKey] as? Bool == true
+            Task { @MainActor in
+                guard let self, self.video.id == attempt, !self.failed else { return }
+                if let item, !cancelled, error == nil {
+                    self.play(item, attempt: attempt)
+                } else {
+                    self.videoFailed(attempt, reason: cancelled ? .cancelled : .reason(error, inCloud: inCloud))
+                }
+            }
+        }
+        if video.fallback {
+            // Ask Photos for the current edited asset instead of retrying a failed stream.
+            options.deliveryMode = .highQualityFormat
+            requests.append(cache.requestAVAsset(forVideo: asset, options: options) { value, mix, info in
+                let item = value.map { AVPlayerItem(asset: $0) }
+                item?.audioMix = mix
+                receive(item, info)
+            })
+        } else {
+            requests.append(cache.requestPlayerItem(forVideo: asset, options: options, resultHandler: receive))
+        }
     }
 
-    // The video layer, not the poster or a ready player item, signals the first displayable frame.
-    func displayedVideo(_ token: UUID) {
-        if generation == token && !failed && player != nil { ready = true }
+    private func watchForDelay(_ attempt: UUID) {
+        timer?.cancel()
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, let self, self.video.id == attempt, !self.ready else { return }
+            self.slow = true // Do not cancel a slow cloud download.
+        }
     }
 
-    private func fail(_ token: UUID) {
-        guard generation == token else { return }
-        failed = true
+    func displayedVideo(_ attempt: UUID) {
+        guard video.id == attempt, !failed, player != nil else { return }
+        timer?.cancel()
+        ready = true
+        slow = false
+    }
+
+    private func videoFailed(_ attempt: UUID, reason: VideoFailure) {
+        guard video.id == attempt, !failed else { return }
         ready = false
-        syncPlayback()
+        slow = false
+        percent = nil
+        timer?.cancel()
+        detachPlayer()
+        guard video.retry(after: reason) else {
+            failure = reason.message
+            return
+        }
+        let next = video.id
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.video.id == next, let asset = self.videoAsset else { return }
+            if self.visible { self.requestVideo(asset) }
+            else { self.waitingToRetry = true }
+        }
     }
 
-    private func play(_ item: AVPlayerItem, token: UUID) {
+    private func play(_ item: AVPlayerItem, attempt: UUID) {
         let player = AVPlayer(playerItem: item)
         self.player = player
         player.isMuted = muted
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-            if item.status == .failed { Task { @MainActor in self?.fail(token) } }
+            if item.status == .failed {
+                let reason = VideoFailure.reason(item.error)
+                Task { @MainActor in self?.videoFailed(attempt, reason: reason) }
+            }
         }
         let center = NotificationCenter.default
-        observations.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.fail(token) }
+        observations.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] notification in
+            let reason = VideoFailure.reason(notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+            Task { @MainActor in self?.videoFailed(attempt, reason: reason) }
         })
         observations.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == token, let player = self.player else { return }
+                guard let self, self.video.id == attempt, let player = self.player else { return }
                 let rewound = await player.seek(to: .zero)
-                guard self.generation == token else { return }
-                if rewound { self.syncPlayback() } else { self.fail(token) }
+                guard self.video.id == attempt else { return }
+                if rewound { self.syncPlayback() }
+                else { self.videoFailed(attempt, reason: .reason(player.error)) }
             }
         })
         syncPlayback()
@@ -177,49 +267,4 @@ typealias PlatformImage = UIImage
         if !entering.isEmpty { cache.startCachingImages(for: entering, targetSize: target, contentMode: .aspectFit, options: options) }
         cached = next
     }
-}
-
-#if os(macOS)
-typealias NativeView = NSView
-typealias NativeRepresentable = NSViewRepresentable
-#else
-typealias NativeView = UIView
-typealias NativeRepresentable = UIViewRepresentable
-#endif
-
-// No transport overlay over the swipe target. Each generation gets its own layer.
-struct Movie: NativeRepresentable {
-    let player: AVPlayer
-    let displayed: @MainActor () -> Void
-
-    final class Surface: NativeView {
-        var observation: NSKeyValueObservation?
-        #if os(iOS)
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        #endif
-    }
-
-    private func surface() -> Surface {
-        let view = Surface(frame: .zero)
-        #if os(macOS)
-        let layer = AVPlayerLayer()
-        view.layer = layer
-        view.wantsLayer = true
-        #else
-        let layer = view.layer as! AVPlayerLayer
-        #endif
-        view.observation = layer.observe(\.isReadyForDisplay, options: [.new]) { layer, _ in
-            if layer.isReadyForDisplay { Task { @MainActor in displayed() } }
-        }
-        layer.player = player
-        return view
-    }
-
-    #if os(macOS)
-    func makeNSView(context: Context) -> Surface { surface() }
-    func updateNSView(_ nsView: Surface, context: Context) {}
-    #else
-    func makeUIView(context: Context) -> Surface { surface() }
-    func updateUIView(_ uiView: Surface, context: Context) {}
-    #endif
 }

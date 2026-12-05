@@ -53,7 +53,7 @@ public enum PendingAlbumPolicy {
 }
 
 public enum ReviewAction: Equatable {
-    case mark, keep, undo, previous
+    case mark, keep, undo, previous, next
 
     public static func swipe(x: Double, y: Double) -> ReviewAction? {
         if abs(y) > abs(x) * 1.3, abs(y) > 85 { return y < 0 ? .mark : .undo }
@@ -63,7 +63,7 @@ public enum ReviewAction: Equatable {
 }
 
 /// A finished cursor resumes *after* its anchor, so later arrivals can still be reviewed.
-public struct Bookmark: Codable {
+public struct Bookmark: Codable, Equatable {
     public let id: String
     public let index: Int
     public let completed: Bool

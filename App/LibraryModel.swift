@@ -29,6 +29,7 @@ struct AlbumNode: Identifiable {
     }
 
     let media = MediaController()
+    let bookmarks = Bookmarks()
     private let library = PHPhotoLibrary.shared()
     private let defaults = UserDefaults.standard
     private var observing = false
@@ -144,7 +145,8 @@ struct AlbumNode: Identifiable {
         members = PHAsset.fetchAssets(in: album, options: nil)
         defaults.set(album.localIdentifier, forKey: "pendingAlbumID")
         let saved = defaults.string(forKey: "lastSource") ?? "all"
-        select(find(saved, in: nodes) ?? nodes[0])
+        if saved == album.localIdentifier { openPending() }
+        else { select(find(saved, in: nodes) ?? nodes[0]) }
     }
 
     func createPending() async {
@@ -178,11 +180,11 @@ struct AlbumNode: Identifiable {
     }
 
     func select(_ node: AlbumNode) {
-        guard canOperate, node.children == nil else { return }
+        guard canOperate, node.children == nil, selected?.id != node.id else { return }
         last = nil
         selected = node
         assets = fetch(node)
-        if !isPendingView { defaults.set(node.id, forKey: "lastSource") }
+        defaults.set(node.id, forKey: "lastSource")
         seek(savedStart())
     }
 
@@ -191,19 +193,19 @@ struct AlbumNode: Identifiable {
     }
 
     private func savedStart() -> Int {
-        guard let selected, let assets, !isPendingView else { return 0 }
-        let key = "cursor." + selected.id
-        let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Bookmark.self, from: $0) }
-            ?? defaults.string(forKey: key).map { Bookmark(id: $0, index: 0, completed: false) }
-        guard let saved else { return 0 }
+        guard let selected, let assets, let saved = bookmarks[selected.id] else { return 0 }
+        if assets.count > saved.index, saved.index >= 0,
+           assets.object(at: saved.index).localIdentifier == saved.id {
+            return saved.start(resolved: saved.index, count: total)
+        }
         let asset = PHAsset.fetchAssets(withLocalIdentifiers: [saved.id], options: nil).firstObject
         return saved.start(resolved: asset.map { assets.index(of: $0) }, count: total)
     }
 
     private func save(_ asset: PHAsset, index: Int, completed: Bool) {
-        guard let selected, !isPendingView else { return }
+        guard let selected else { return }
         let value = Bookmark(id: asset.localIdentifier, index: index, completed: completed)
-        defaults.set(try? JSONEncoder().encode(value), forKey: "cursor." + selected.id)
+        bookmarks.save(value, in: selected.id)
     }
 
     // PhotoKit fetch results stay lazy. Yield between batches in long runs of already marked items.
@@ -258,7 +260,10 @@ struct AlbumNode: Identifiable {
             guard let current else { return }
             last = Decision(asset: current, addedTo: nil)
             seek(position)
+        case .next:
+            if current != nil { seek(position) }
         case .previous:
+            guard finished || current != nil else { return }
             seek(finished ? total - 1 : position - 2, step: -1)
         case .undo:
             guard let last else { return }
@@ -369,7 +374,11 @@ struct AlbumNode: Identifiable {
         else {
             let fresh = result.object(at: index)
             if current.modificationDate != fresh.modificationDate { seek(index) }
-            else { position = index + 1; self.current = fresh }
+            else {
+                position = index + 1
+                self.current = fresh
+                save(fresh, index: index, completed: false)
+            }
         }
     }
 }

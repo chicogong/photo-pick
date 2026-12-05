@@ -8,7 +8,7 @@ sdk=${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}
 if [[ -z "${SDKROOT:-}" && "$sdk" == */CommandLineTools/* && -d "$(dirname "$sdk")/MacOSX26.sdk" ]]; then
   sdk="$(dirname "$sdk")/MacOSX26.sdk"
 fi
-app=DerivedData/local/PhotoPick.app
+app="${BUILD_FOLDER:-DerivedData/local}/PhotoPick.app"
 content="$app/Contents"
 icons=DerivedData/local/PhotoPick.iconset
 mkdir -p "$content/MacOS" "$content/Resources" "$icons"
