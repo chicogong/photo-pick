@@ -1,26 +1,49 @@
-# Acceptance / 验收
+# PhotoPick 的设计与验收
 
-Status: core test and syntax parsing done; all Apple platform checks pending. First use a disposable Mac System Photo Library and iOS simulator / dedicated test device, no real personal library.
+## 筛选流程
 
-| Check | Expected | Status |
+首次进入 → 完全访问照片 → 创建或明确选择唯一专用相簿 → 打开上次来源 → 读取当前媒体。Mac 左侧列出相簿和文件夹，iPhone 返回相簿页切换来源。搜索结果显示文件夹路径，便于区分同名相簿。
+
+| 输入 | 成功后 | 异常时 |
 |---|---|---|
-| Swift core tests | stale callbacks, repeated press, Fn chord/long hold, 100k lazy cursor pass | Linux: 8 passed |
-| Forbidden API scan | no original deletion/edit/upload API | local passed |
-| macOS build | XcodeGen + Xcode build succeeds | pending |
-| iOS simulator build | Xcode build succeeds | pending |
-| Auth denied / limited | mark disabled, no accidental write | pending |
-| Fn and D | Fn release/D once adds exact displayed asset, auto advances; long Fn/Fn combination never marks | pending |
-| Focus / alert / app background | no keyboard mark outside active browser; no stale video audio | pending |
-| 100 sequential marks | membership matches manually recorded expected IDs; all source albums unchanged | pending |
-| Rapid keys / swipe / change | no stale item marked, no double mark; repeat suppressed | pending |
-| Cancel/change/error | no optimistic success; retain item on failure | pending |
-| Favorite | protected unless explicitly disabled | pending |
-| Undo | removes only last marked asset from bound album | pending |
-| Similar album names | explicit binding and stable ID; no other album writes | pending |
-| Album removed elsewhere | block mark, prompt rebind | pending |
-| iCloud | dedicated album syncs, same photos remain in originals; no unsupported source writes | pending |
-| Videos | autoplay audible, loop, old audio stops on switch/background; cloud-only fails safely | pending |
-| iOS swipe and video controls | up mark, left next, right previous, down undo, no swipe when zoomed | pending |
-| Real 100k library | profile initial UI, 1000 transitions, 1000 marks; record P50/P95 switch + write latency, memory, frame drops | pending |
+| 待删除 | 核对精确名称、本机相簿 ID、可编辑性和照片 ID，添加引用，回读确认，再显示下一项 | 不排队补写。失败提示核对，绑定失效则回到设置页 |
+| 保留 | 不写图库，只推进本地游标 | 加载失败也可以跳过，按钮可重试加载 |
+| 撤销 | 上一步是保留则返回；是标记则仅从原专用相簿移出该项，确认后返回 | 未绑定或已切换来源时不移除。末张完成页仍可撤销 |
+| 复核 | 在专用相簿中逐张查看，点击「移出」取消标记 | 上滑、Fn 和 D 不执行移出操作 |
 
-Use Instruments Allocations, Time Profiler and Core Animation; compare local cache vs cloud-only. Record hardware, OS, library size, cache conditions, P95 latency and peak memory. Targets: cached display P95 ≤100ms, no unbounded growth, UI 60fps where feasible. Write latency separately measured, no guarantee until measured. Never attempt to bypass Apple permission prompts. Do not mark tests passed without evidence.
+收藏保护默认开启。锁定来源和本次操作的媒体 ID 后才写入，系统图库的并发变更仍有时间差。PhotoKit 的相簿成员关系不记录添加者，无法区分其他设备对同一项的并发操作。建议同一时间只在一台设备筛选同一批照片。
+
+## 第一轮核查 · 2026-12-05
+
+从原始 Git Bundle 导入两次提交，重命名提交为 `0fb69dd`。原文件 SHA-256 为 `0aa9be5f00e2cee905766be6d1407c5b7d79695f3f0b6dce402275b2c7f87980`。旧命名仅留在早期 Git 历史。[原版检查](https://github.com/chicogong/photo-pick/actions/runs/47510451150)通过双端构建和 8 个核心测试。
+
+| 原版问题 | 本轮改动 |
+|---|---|
+| 可绑定普通「待删除」，绑定后改名仍可能写入 | 仅接受唯一的「PhotoPick · 待删除」，写入前后核实 ID 和名称 |
+| 最后一张标记后没有撤销入口，保留无法撤销 | 完成页保留按钮、键盘和手势，可撤销最近一步 |
+| 关闭后回到全部照片，最后一项可能重复出现 | 本地保存来源、媒体 ID、备用位置及完成状态 |
+| 视频可播放但没有封面时不能标记 | 用视频层的首帧判断，无需等封面；换项取消旧请求，退出浏览暂停播放 |
+| 启动遍历专用相簿全部 ID，切换时重建预览缓存 | 通过 PhotoKit 按需查成员，连续跳过分批让出主线程，仅更新缓存增减项 |
+
+## 验证边界
+
+[GitHub Actions](https://github.com/chicogong/photo-pick/actions)运行 Swift 核心测试、安全扫描、Xcode 双端编译和隔离模拟器测试。模拟器只使用预置样片、应用图标和3 秒合成动画（H.264 + AAC，见 Fixtures/sunset.mp4），未连接用户的 iCloud。CI 不包含签名凭据、原始私人照片或图库路径。
+
+本机仅安装 Command Line Tools，默认 SDK 缺少 SwiftUI 宏，SwiftPM 清单链接失败。使用自带的 macOS 26.5 SDK 单独编译、临时签名并启动 Mac 应用，未授予个人图库访问权限。完整 Xcode 构建与核心测试以 CI 结果为准。
+
+## 接下来的三项验收
+
+| 优先级 | 场景 | 通过条件 |
+|---|---|---|
+| 1 · 照片安全 | 测试图库中混合照片、收藏、短视频，连续 100 次标记，穿插撤销、退出、权限变化、相簿改名和重名 | 专用相簿成员 ID 和预期完全一致，来源、原件和收藏未变。Fn 组合、长按、搜索框输入、失焦和弹窗均不误标 |
+| 2 · 播放与同步 | Mac 与 iPhone 真机，使用同一测试账户。测试本地及云端视频、静音键、蓝牙、切后台、断网和双端同步 | 有声自动播放、循环，无旧音轨；加载失败可重试。同步完成后，两端专用相簿和标记一致；进度各自保留 |
+| 3 · 操作速度 | 隔离的十万项图库，连续切换 1,000 次及标记 1,000 次，分别记录本地缓存和云端样本 | 缓存命中时切图 P95 目标 ≤100 ms，内存无持续增长。单列写入耗时、视频首帧时间、峰值内存与掉帧 |
+
+使用 Instruments 的 Time Profiler、Allocations 和 Core Animation。记录设备、系统、图库规模、网络和缓存条件，以及 P50/P95。核心测试的十万项游标仅验证按需访问逻辑。以上真机、iCloud 和性能验收均未完成。
+
+## 平台依据
+
+- [Apple 的相簿修改接口](https://developer.apple.com/documentation/photos/phassetcollectionchangerequest)使用相簿成员 ID 添加或移出引用。
+- [Apple 的照片访问权限说明](https://developer.apple.com/videos/play/wwdc2021/10046/)介绍有限访问下的相簿限制。
+- [iCloud 照片](https://support.apple.com/en-euro/guide/photos/phtf5e48489c/mac)负责跨设备同步。PhotoPick 只核对本机写入。
+- [Mac 键盘设置](https://support.apple.com/en-kz/guide/mac-help/-kbdm162/mac)可能为 Fn 或地球仪键分配系统操作。
