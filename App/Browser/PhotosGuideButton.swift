@@ -34,6 +34,7 @@ import SwiftUI
                         #endif
                     }
                 }
+                .lineLimit(nil).multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 266).padding(18)
                 .presentationCompactAdaptation(.popover)
             }
