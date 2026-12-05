@@ -1,6 +1,9 @@
-# SwipeClean (private development candidate)
+# PhotoPick (private development candidate)
 
-Mac / iPhone 原生照片筛选工具。**只添加或移除普通「SwipeClean · 待删除」相簿中的引用，不删除任何原件。** 照片、视频、其他相簿、iCloud 原件保持不变。最后由用户打开 Apple Photos 自己复核并执行图库删除。
+Mac / iPhone 原生照片筛选工具。**只添加或移除普通「PhotoPick · 待删除」相簿中的引用，不删除任何原件。** 照片、视频、其他相簿、iCloud 原件保持不变。最后由用户打开 Apple Photos 自己复核并执行图库删除。
+
+## 项目身份
+PhotoPick 是独立的个人照片工具，不隶属于其他品牌或产品。没有独立域名、账号服务或后端。Mac 与 iOS 的 Bundle ID 分别为 `com.chicogong.photopick.mac` 和 `com.chicogong.photopick.ios`；若签名团队无法注册这些 ID，需另选可用的标识。
 
 ## 操作
 - Mac：短按 Fn（松开时触发）、D 或 Delete 标记待删除，确认相簿写入后自动下一张；Space 保留；← 返回；P 播放/暂停；M 静音；Cmd-Z 撤销最后一次标记。Fn 与系统输入法/Emoji 功能冲突时，在系统设置的键盘页关闭 Fn 单键系统功能，或使用 D。仅前台浏览时响应。
@@ -15,9 +18,9 @@ Mac / iPhone 原生照片筛选工具。**只添加或移除普通「SwipeClean 
 ```sh
 brew install xcodegen
 ./scripts/build.sh
-open SwipeClean.xcodeproj
+open PhotoPick.xcodeproj
 ```
-在 Xcode 选择 SwipeCleanMac 或 SwipeCleaniOS；设置自己的 Development Team 和签名，Run。不要将签名凭据提交到仓库。
+在 Xcode 选择 PhotoPickMac 或 PhotoPickiOS；设置自己的 Development Team 和签名，Run。不要将签名凭据提交到仓库。
 
 ## 测试
 ```sh
@@ -27,13 +30,13 @@ swift test
 CI 配置会在上传 GitHub 后尝试构建 Apple targets。查看 docs/ACCEPTANCE.md 逐项完成真机测试。CI 尚未执行。
 
 ## 发布（仅私有）
-推荐下载 Git bundle，执行 `git clone swipe-clean.bundle swipe-clean && cd swipe-clean`，保留初始提交。
+推荐下载 Git bundle，执行 `git clone photo-pick.bundle photo-pick && cd photo-pick`，保留初始提交。
 ```sh
 brew install gh
 gh auth login
 ./scripts/publish-private.sh
 ```
-脚本只新建当前账号的 `swipe-clean` 私有仓库，确认 PRIVATE 后才推送；存在同名仓库、已有 origin 或未提交变更时停止。没有在当前会话执行该脚本。
+脚本只新建当前账号的 `photo-pick` 私有仓库，确认 PRIVATE 后才推送；存在同名仓库、已有 origin 或未提交变更时停止。没有在当前会话执行该脚本。
 
 ## 实现取舍与未完成
 - 为降低误标记风险，写入相簿并核对成员关系后才自动前进；未实现乐观后台队列，不会在退出后自动补写。

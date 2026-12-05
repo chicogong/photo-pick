@@ -1,4 +1,4 @@
-# SwipeClean coding rules
+# PhotoPick coding rules
 
 - Never delete photo/video originals, never edit resources/metadata, never mutate any ordinary album other than the explicitly bound pending album. No private APIs, Photos database access, AppleScript automation, network uploads, or persistent thumbnails.
 - Only create a dedicated ordinary album and add/remove its asset references. Identity must be the currently rendered asset ID, bound to an interaction generation. Fail closed for late callbacks, permissions, unknown ID, and transaction failure. No held-key repeats or Fn chord triggers. Keep favorites protection on by default.

@@ -5,11 +5,11 @@ import Photos
 import AppKit
 #endif
 
-@main @MainActor struct SwipeCleanApp: App {
+@main @MainActor struct PhotoPickApp: App {
     @StateObject private var model = LibraryModel()
     var body: some Scene {
         #if os(macOS)
-        Window("SwipeClean", id: "main") { RootView(model: model) }.defaultSize(width: 1050, height: 720)
+        Window("PhotoPick", id: "main") { RootView(model: model) }.defaultSize(width: 1050, height: 720)
         #else
         WindowGroup { RootView(model: model) }
         #endif
@@ -27,7 +27,7 @@ import AppKit
     #endif
     var body: some View {
         Group {
-            if !model.authorized { VStack(spacing: 16) { Text("SwipeClean").font(.largeTitle); Text("需要 Apple 照片完整访问权限"); Button("授权 / 重试") { Task { await model.start() } } }.padding() }
+            if !model.authorized { VStack(spacing: 16) { Text("PhotoPick").font(.largeTitle); Text("需要 Apple 照片完整访问权限"); Button("授权 / 重试") { Task { await model.start() } } }.padding() }
             else if model.pending == nil { setup }
             else {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -73,7 +73,7 @@ import AppKit
             ForEach(model.candidates, id: \.localIdentifier) { album in
                 Button("使用 \(album.localizedTitle ?? "相簿")（\(album.localIdentifier.suffix(8))）") { model.bind(album) }
             }
-            Button("创建 SwipeClean · 待删除") { Task { await model.createPending() } }.disabled(model.busy)
+            Button("创建 PhotoPick · 待删除") { Task { await model.createPending() } }.disabled(model.busy)
             Button("重新读取相簿") { Task { await model.start() } }.disabled(model.busy)
         }.padding().frame(maxWidth: 500)
     }

@@ -71,7 +71,7 @@ struct AlbumNode: Identifiable {
         refreshAlbums()
         if let id = defaults.string(forKey: "pendingAlbumID"), let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject, album.canPerform(.addContent), album.canPerform(.removeContent) {
             bind(album)
-        } else { pending = nil; candidates = allOrdinaryAlbums().filter { $0.localizedTitle == "待删除" || $0.localizedTitle == "SwipeClean · 待删除" } }
+        } else { pending = nil; candidates = allOrdinaryAlbums().filter { $0.localizedTitle == "待删除" || $0.localizedTitle == "PhotoPick · 待删除" } }
     }
     private func allOrdinaryAlbums() -> [PHAssetCollection] {
         let result = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
@@ -102,7 +102,7 @@ struct AlbumNode: Identifiable {
         guard authorized, pending == nil, !busy else { return }; busy = true; defer { busy = false }
         var id: String?
         do {
-            try await library.performChanges { id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "SwipeClean · 待删除").placeholderForCreatedAssetCollection.localIdentifier }
+            try await library.performChanges { id = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "PhotoPick · 待删除").placeholderForCreatedAssetCollection.localIdentifier }
             guard let id, let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else { error = "创建后无法读取相簿，请重新授权并选择。"; return }
             bind(album)
         } catch { self.error = error.localizedDescription }

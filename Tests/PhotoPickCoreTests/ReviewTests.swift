@@ -1,5 +1,5 @@
 import XCTest
-@testable import SwipeCore
+@testable import PhotoPickCore
 final class ReviewTests: XCTestCase {
     func testUnloadedCannotMark() { var g = ReviewGate(); g.show("a"); XCTAssertNil(g.begin()) }
     func testStaleCallback() { var g = ReviewGate(); g.show("a"); g.show("b"); g.loaded("a"); XCTAssertNil(g.begin()); g.loaded("b"); XCTAssertEqual(g.begin(), "b") }

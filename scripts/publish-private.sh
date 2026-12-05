@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 command -v gh >/dev/null || { echo 'Install GitHub CLI: brew install gh' >&2; exit 1; }
 gh auth status
 owner=$(gh api user --jq .login)
-repo="$owner/swipe-clean"
+repo="$owner/photo-pick"
 # Do not modify or push into an existing repository, regardless of visibility.
 if gh repo view "$repo" >/dev/null 2>&1; then echo "Repository already exists: $repo; stopping without changes." >&2; exit 1; fi
 if git remote get-url origin >/dev/null 2>&1; then echo 'origin already exists; stopping.' >&2; exit 1; fi
