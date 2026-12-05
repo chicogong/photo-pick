@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build for the physical iPhone SDK. AltServer signs locally. No Apple secrets in CI.
+# Build for the physical iPhone SDK. Use Xcode locally for signing. No Apple secrets in CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=DerivedData/device

@@ -57,6 +57,8 @@ Fn 取决于键盘和系统设置。若单按被输入法或表情面板占用�
 open PhotoPick.xcodeproj
 ```
 
-真机版可用 Xcode 和自己的签名团队安装。也可下载私有 CI 的 PhotoPick-iphoneos-unsigned，在本机通过 AltServer 为自己签名安装。未签名的 IPA 不能直接在手机上运行。免费个人团队签名 7 天有效，需定期刷新；不要把签名凭据放入仓库或 CI。仅安装 Command Line Tools 的 Mac 可运行 `./scripts/local-mac.sh`，生成本机使用的临时签名开发版 `DerivedData/local/PhotoPick.app`。该版本未经公证，重新构建后可能需要重新授权。
+iPhone 使用 Xcode 个人团队在本机签名。首次配对后，运行 `./scripts/install-iphone.sh` 即可构建、安装或续签。免费账户的描述文件 7 天到期。请勿把签名材料放入仓库。详见[无线配对与安装](docs/INSTALL.md)。
 
-[自动化检查](https://github.com/chicogong/photo-pick/actions)包括核心测试、安全扫描、双端 Xcode 构建，以及新建模拟器上的操作测试。[验收记录与后续计划](docs/ACCEPTANCE.md)区分模拟器结果、真机验证和大图库性能。不要用个人图库跑自动化。
+仅安装 Command Line Tools 的 Mac 可运行 `./scripts/local-mac.sh`，生成本机使用的临时签名开发版 `DerivedData/local/PhotoPick.app`。该版本未经公证，重新构建后可能需要重新授权。
+
+[自动化检查](https://github.com/chicogong/photo-pick/actions)包括核心测试、安全扫描、双端 Xcode 构建，以及新建模拟器上的操作测试和连续 100 次标记的相簿核对。[验收记录与后续计划](docs/ACCEPTANCE.md)区分模拟器结果、真机验证和大图库性能。不要用个人图库跑自动化。

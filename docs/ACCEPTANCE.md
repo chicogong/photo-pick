@@ -27,9 +27,17 @@
 
 ## 验证边界
 
-[GitHub Actions](https://github.com/chicogong/photo-pick/actions)运行 Swift 核心测试、安全扫描、Xcode 双端编译和隔离模拟器测试。模拟器只使用预置样片、应用图标和3 秒合成动画（H.264 + AAC，见 Tests/Fixtures/sunset.mp4），未连接用户的 iCloud。CI 不包含签名凭据、原始私人照片或图库路径。
+[GitHub Actions](https://github.com/chicogong/photo-pick/actions)运行 Swift 核心测试、安全扫描、Xcode 双端编译和隔离模拟器测试。模拟器只使用预置样片、184 张合成风景图、应用图标和 3 秒合成动画（H.264 + AAC，见 Tests/Fixtures/sunset.mp4），未连接用户的 iCloud。CI 不包含签名凭据、原始私人照片或图库路径。
 
-本机仅安装 Command Line Tools，默认 SDK 缺少 SwiftUI 宏，SwiftPM 清单链接失败。使用自带的 macOS 26.5 SDK 单独编译、临时签名并启动 Mac 应用，未授予个人图库访问权限。完整 Xcode 构建与核心测试以 CI 结果为准。
+2026-12-05 仅有命令行工具时，使用 macOS 26.5 SDK 独立编译并启动了 Mac 开发版。2026-12-06 本机使用 Xcode 27.2 重跑 19 个核心测试，Mac、iOS 编译和个人团队真机签名均通过。本机未安装 iOS 模拟器运行时，操作测试用云端隔离模拟器。
+
+## 0.3.0 的复核
+
+[Release 测试](https://github.com/chicogong/photo-pick/actions/runs/47526361858)覆盖缩略图渲染和跨组定位、手势、视频首帧、末张撤销和独立续看。
+
+[新增连续操作测试](https://github.com/chicogong/photo-pick/actions/runs/47540733390)在一次性模拟器上通过。测试直接调用应用模型，执行 100 次标记、10 次撤销，并注入重复输入和过期输入。每次变更都从 PhotoKit 重读专用相簿，对照预期的资产 ID 集合。初始 2 项，结束时 92 项。整个图库的资产 ID、收藏、拍摄日期和像素尺寸保持一致。此测试不比较原始文件字节，也不涵盖多个用户相簿和跨设备并发。
+
+这次模拟器的单次标记加回读耗时 P50 为 24 ms，P95 为 38 ms，轮询间隔为 10 ms。样本使用本地媒体。这项数据不能外推到真实图库、云端下载或屏幕刷新延迟。
 
 ## 接下来的三项验收
 

@@ -1,24 +1,39 @@
-# 个人设备安装
-
-## 先校验版本
-
-从 [私密 Release](https://github.com/chicogong/photo-pick/releases) 下载对应包和 SHA256SUMS。用 `shasum -a 256 文件名` 对照校验值。仓库不提供 Apple 账户、签名密钥或设备专属描述文件。
-
-## Mac
-
-适用于 macOS 14 以上的 Apple Silicon。退出旧版，再解压打开 PhotoPick.app。相簿进度保存在应用容器中，退出后撤销记录清空。开发版为临时签名，未经公证，系统可能要求重新授权。若系统阻止下载包运行，可按 README 从源码自行构建。
+# 使用 Xcode 安装和续签
 
 ## iPhone
 
-需要 iOS 17 以上。GitHub Actions 使用 Xcode 的 iPhoneOS SDK 编译 arm64 应用。Release 里的 IPA 未签名。iPhone 不运行模拟器二进制文件。
+本项目使用苹果的本机开发签名。需要 Mac、完整 Xcode、XcodeGen 和自己的 Apple 账户。设备需运行 iOS 17 或更新版本。安装不会把凭据或签名包上传到 GitHub。
 
-使用免费账户时，可用 Xcode 的个人团队签名。没有本地 Xcode 时，可以选择第三方 AltServer。它负责向 Apple 申请开发签名并传送应用，本身不管理照片。Apple 账户验证只在本机完成。若提示撤销旧证书，先核实对其他开发应用的影响。
+### 首次无线配对
 
-1. 用数据线首次连接 Mac 和 iPhone，解锁后点「信任」，按系统要求开启开发者模式。
-2. Mac 启动 AltServer，按住 ⌥ 点击菜单栏图标，选择 Sideload .ipa，选择手机及本版 IPA。
-3. 本人完成 Apple 账户验证。若手机要求信任开发者，核对确为自己的账户。打开 PhotoPick，等待 iCloud 照片同步后选择已有专用相簿。
-4. 免费账户的描述文件 7 天到期，用同一账户和标识重新签名安装。不要先卸载，以免丢失本机进度。直接用 AltServer 装包不保证自动续签。
+Xcode 27 和 iOS 27 或更新版本支持首次无线配对。先在 Xcode Settings → Accounts 登录，确认能看到自己的 Personal Team。手机与 Mac 使用同一局域网，手机保持解锁。
 
-要通过 Wi-Fi 重装，可在 Finder 的设备页勾选「连接 Wi-Fi 时显示此 iPhone」，并保持同一网络。没有设备时可以继续用 USB。另一个选择是通过 AltStore Classic 管理刷新。需要付费开发者资格的 TestFlight 和 App Store 不在本项目发行范围内。
+1. 在 Mac 打开 Xcode → Open Developer Tool → Device Hub。点左上角 + → Pair Nearby Device，选择 iPhone，保持窗口打开。
+2. 在手机打开「设置 → 隐私与安全性 → 开发者模式」，启用后按照屏幕提示重启和确认。返回该页，选择自己的 Mac，在设备上完成配对。Apple 账户凭据、手机锁屏密码和验证码均由本人操作。
+3. 确认 Device Hub 列出可用的 iPhone。已连接的 Apple Watch 不能作为本项目安装目标。旧版系统可用 USB 首次配对并点「信任」，随后在同一网络连接。
 
-[苹果个人团队限制](https://developer.apple.com/help/account/basics/about-your-developer-account/) · [AltServer 的直接安装菜单](https://github.com/altstoreio/FAQ/blob/main/release-notes/altserver.md) · [AltStore 的 Mac 配对说明](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos)
+### 安装
+
+从仓库根目录运行以下命令。日志与签名包保存在 Git 忽略的 `DerivedData/personal-ios/`。不需要下载模拟器运行时。
+
+```sh
+./scripts/install-iphone.sh
+```
+
+脚本选择唯一已配对且开启开发者模式的 iPhone 和 Xcode 中唯一的个人团队，用 Xcode 自动签名。然后核对签名、描述文件、有效期、设备清单、团队和 Bundle ID，原位安装、查询版本并尝试启动。多部手机时可在本机通过 `IPHONE_UDID` 选择。若 Xcode 没有返回唯一的个人团队，可在本机设置 `DEVELOPMENT_TEAM`。请勿提交这两个值或分享原始签名日志。
+
+也可运行 `xcodegen generate`，打开 `PhotoPick.xcodeproj`，选择 `PhotoPickiOS` 和自己的 iPhone。在 Signing & Capabilities 里选择个人团队与自动签名，然后 Run。若手机要求信任开发者，先核对显示的是自己的账户，再在「设置 → 通用 → VPN 与设备管理」里确认。
+
+### 首次使用与续签
+
+- 如已在 Mac 建好专用相簿，等 iCloud 照片同步后在手机上选择已有的「PhotoPick · 待删除」。避免重复创建。
+- 免费个人团队的描述文件 7 天到期，具体到期时间以签名包为准。用同一团队、同一 Bundle ID 重新构建并覆盖安装，保留本机进度。若此时仍使用缓存的有效描述文件，日期可能不变。
+- [私密 Release](https://github.com/chicogong/photo-pick/releases) 中的未签名 IPA 仅为真机编译产物。官方安装直接从源码构建，无需第三方工具。不要先卸载手机上的应用。
+
+## Mac
+
+[私密 Release](https://github.com/chicogong/photo-pick/releases) 中的 Mac ZIP 适用于 Apple Silicon，系统要求 macOS 14 或更新版本。下载后用 `shasum -a 256 文件名` 对照 SHA256SUMS。该包使用临时签名，未经公证。也可以在 Xcode 选择 PhotoPickMac 和自己的团队构建。更换签名可能需要重新授权。
+
+## 苹果文档
+
+[Device Hub 配对](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub) · [设备上的开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) · [个人团队的有效期和限制](https://developer.apple.com/help/account/basics/about-your-developer-account/)
