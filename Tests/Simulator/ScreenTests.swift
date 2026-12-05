@@ -1,0 +1,206 @@
+#if targetEnvironment(simulator)
+import XCTest
+
+@MainActor final class ScreenTests: XCTestCase {
+    let app = XCUIApplication()
+
+    private func ready(_ button: String) -> XCUIElement {
+        let element = app.buttons[button]
+        let p = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        expect(element, p)
+        return element
+    }
+
+    private func expect(_ element: XCUIElement, _ predicate: NSPredicate) {
+        if element.exists && predicate.evaluate(with: element) { return }
+        let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        if XCTWaiter.wait(for: [condition], timeout: 12) != .completed {
+            capture("unexpected-state")
+            XCTFail("\(element) \(predicate)\n\(app.debugDescription)")
+        }
+    }
+
+    private func count(_ expected: Int) {
+        let label = app.descendants(matching: .any).matching(identifier: "count").firstMatch
+        expect(label, NSPredicate(format: "label == %@", "待删除 \(expected)"))
+    }
+
+    private func swipe(_ x: CGFloat, _ y: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)))
+    }
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testScreeningOnFreshSimulator() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PHOTOPICK_DISPOSABLE"] == "YES")
+        continueAfterFailure = false
+        app.launch()
+        ready("允许访问照片").tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let fullAccess = springboard.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Allow Full Access", "Allow Access to All Photos", "允许完全访问"]
+        )).firstMatch
+        XCTAssertTrue(fullAccess.waitForExistence(timeout: 15), springboard.alerts.debugDescription)
+        fullAccess.tap()
+        ready("创建待删除相簿").tap()
+        _ = ready("mark")
+        count(0)
+        capture("browser")
+        let position = app.staticTexts["position"]
+        let first = position.label
+        ready("preview-next").tap()
+        _ = ready("preview-previous")
+        capture("neighbors")
+        ready("asset-info").tap()
+        _ = ready("完成")
+        capture("details")
+        ready("完成").tap()
+        ready("preview-previous").tap()
+        expect(position, NSPredicate(format: "label == %@", first))
+        ready("save").tap()
+        ready("创建临时收藏相簿").tap()
+        expect(ready("save"), NSPredicate(format: "label == '移出临时收藏'"))
+        XCTAssertFalse(app.buttons["mark"].isEnabled)
+        count(0)
+        XCTAssertEqual(position.label, first)
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("temporary").tap()
+        expect(position, NSPredicate(format: "label == '1 / 1'"))
+        app.terminate()
+        app.launch()
+        expect(ready("save"), NSPredicate(format: "label == '移出临时收藏'"))
+        ready("save").tap()
+        expect(position, NSPredicate(format: "label == '0 / 0'"))
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("all").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        ready("grid").tap()
+        for i in [0, 2, 5] {
+            expect(ready("tile-\(i)"), NSPredicate(format: "value == '预览就绪'"))
+        }
+        capture("grid")
+        XCTAssertFalse(app.sliders.firstMatch.exists)
+        ready("定位").tap()
+        ready("末尾").tap()
+        expect(ready("tile-181"), NSPredicate(format: "value == '预览就绪'"))
+        capture("showcase-grid")
+        ready("tile-181").tap()
+        _ = ready("mark")
+        XCTAssertTrue(position.label.hasPrefix("182 /"))
+        _ = ready("asset-info")
+        capture("showcase-review")
+        count(0)
+        ready("grid").tap()
+        _ = ready("tile-181")
+        ready("close-grid").tap()
+        XCTAssertTrue(position.label.hasPrefix("182 /"))
+        ready("restart").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        swipe(0, -160)
+        count(1)
+        _ = ready("undo")
+        XCTAssertNotEqual(position.label, first)
+        swipe(0, 160)
+        count(0)
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        swipe(-150, 0)
+        _ = ready("undo")
+        let second = position.label
+        XCTAssertNotEqual(second, first)
+        ready("undo").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, first)
+        ready("keep").tap()
+        _ = ready("mark")
+        app.terminate()
+        app.launch()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, second)
+
+        app.navigationBars.buttons.firstMatch.tap()
+        _ = ready("screenshots")
+        capture("sidebar")
+        ready("videos").tap()
+        _ = ready("mark") // requires a real first video frame
+        let videos = Int(position.label.components(separatedBy: " / ").last ?? "") ?? 0
+        XCTAssertTrue((1...10).contains(videos))
+        for _ in 1..<videos {
+            ready("keep").tap()
+            _ = ready("mark")
+        }
+        _ = ready("暂停")
+        _ = ready("静音")
+        capture("video")
+        ready("mark").tap()
+        count(1)
+        XCTAssertTrue(app.buttons["从头浏览"].waitForExistence(timeout: 10))
+        ready("undo").tap()
+        count(0)
+        _ = ready("mark")
+        XCTAssertTrue(app.buttons["暂停"].exists)
+
+        // Return to the album we left earlier, navigate back, then explicitly restart.
+        app.navigationBars.buttons.firstMatch.tap()
+        ready("all").tap()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, second)
+        swipe(140, 0)
+        expect(position, NSPredicate(format: "label == %@", first))
+        ready("keep").tap()
+        ready("restart").tap()
+        XCTAssertEqual(position.label, first)
+
+        // Pending is an ordinary source with its own cursor, even after relaunch.
+        ready("mark").tap()
+        count(1)
+        ready("mark").tap()
+        count(2)
+        ready("grid").tap()
+        XCTAssertTrue(app.buttons["tile-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tile-0"].isEnabled)
+        ready("close-grid").tap()
+        for expected in 3...5 {
+            ready("mark").tap()
+            count(expected)
+        }
+        ready("count").tap()
+        _ = ready("tile-0")
+        capture("pending")
+        ready("photos-guide").tap()
+        _ = ready("知道了")
+        capture("guide")
+        ready("知道了").tap()
+        ready("选择").tap()
+        for index in [3, 4] {
+            let button = app.buttons["tile-\(index)"]
+            expect(button, NSPredicate(format: "enabled == true AND value == '预览就绪'"))
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            expect(app.staticTexts["已选 \(index - 2) 项"], NSPredicate(format: "exists == true"))
+        }
+        ready("保留所选").tap()
+        ready("取消待删除标记").tap()
+        expect(app.staticTexts["共 3 项"], NSPredicate(format: "exists == true"))
+        ready("tile-2").tap()
+        expect(position, NSPredicate(format: "label == '3 / 3'"))
+        capture("review")
+        ready("mark").tap() // 保留这张
+        expect(position, NSPredicate(format: "label == '2 / 2'"))
+        ready("preview-previous").tap()
+        ready("keep").tap()
+        expect(position, NSPredicate(format: "label == '2 / 2'"))
+        app.terminate()
+        app.launch()
+        _ = ready("mark")
+        XCTAssertEqual(position.label, "2 / 2")
+    }
+}
+#endif

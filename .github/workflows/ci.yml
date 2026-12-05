@@ -1,0 +1,38 @@
+name: Build and safety tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift --version && swift test
+      - run: ./scripts/check-safety.sh
+  apple-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install xcodegen
+      - run: ./scripts/build.sh
+      - run: ./scripts/test-simulator.sh
+        timeout-minutes: 8
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          for results in DerivedData/fixture.*/Review.xcresult; do
+            if [ -d "$results" ]; then xcrun xcresulttool export attachments --path "$results" --output-path DerivedData/simulator-screens; fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: simulator-test
+          path: DerivedData/simulator-screens/
+          retention-days: 3
+      - run: ./scripts/device-ipa.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PhotoPick-iphoneos-unsigned
+          path: DerivedData/device/PhotoPick-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
