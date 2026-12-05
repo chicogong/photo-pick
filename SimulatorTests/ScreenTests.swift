@@ -20,7 +20,7 @@ import XCTest
     }
 
     private func count(_ expected: Int) {
-        let label = app.descendants(matching: .any)["count"]
+        let label = app.descendants(matching: .any).matching(identifier: "count").firstMatch
         expect(label, NSPredicate(format: "label == %@", "待删除 \(expected)"))
     }
 
@@ -78,6 +78,12 @@ import XCTest
         app.navigationBars.buttons.firstMatch.tap()
         ready("videos").tap()
         _ = ready("mark") // requires a real first video frame
+        let videos = Int(position.label.components(separatedBy: " / ").last ?? "") ?? 0
+        XCTAssertTrue((1...10).contains(videos))
+        for _ in 1..<videos {
+            ready("keep").tap()
+            _ = ready("mark")
+        }
         _ = ready("暂停")
         _ = ready("静音")
         capture("video")

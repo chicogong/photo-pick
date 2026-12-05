@@ -178,12 +178,14 @@ private let accent = Color(red: 0.17, green: 0.46, blue: 0.41)
             Spacer(minLength: 0)
             if model.busy { ProgressView().controlSize(.small) }
             Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("待删除 \(model.pendingCount)").accessibilityIdentifier("count")
             Button { model.protectFavorites.toggle() } label: {
                 Image(systemName: model.protectFavorites ? "lock.shield" : "lock.open")
-                    .frame(minWidth: 30, minHeight: 38)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .disabled(model.busy).buttonStyle(.plain)
+            .accessibilityLabel(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
             .help(model.protectFavorites ? "关闭收藏保护" : "开启收藏保护")
         }
         .font(.subheadline).lineLimit(1).padding(.horizontal, 16)
