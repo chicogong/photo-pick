@@ -1,5 +1,7 @@
 # 代码结构与筛选逻辑
 
+[Architecture in English](ARCHITECTURE.en.md)
+
 ## 模块
 
 | 路径 | 职责 |

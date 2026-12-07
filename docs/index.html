@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PhotoPick · 在 Mac 和 iPhone 上筛选照片</title>
+    <meta
+      name="description"
+      content="为苹果「照片」图库设计的筛选工具。保留喜欢的，收藏拿不准的，把准备删除的留到最后一起复核。"
+    />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="images/site-icon.png" />
+    <link rel="alternate" hreflang="en" href="en.html" />
+    <link rel="alternate" hreflang="zh-CN" href="index.html" />
+    <link rel="stylesheet" href="site.css" />
+    <script src="site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">跳至正文</a>
+    <header>
+      <nav class="wrap" aria-label="主导航">
+        <a class="logo" href="index.html"
+          ><img
+            src="images/site-icon.png"
+            alt=""
+            width="33"
+            height="33"
+          />PhotoPick</a
+        >
+        <div class="links">
+          <a href="#review">使用方法</a><a href="#download">下载</a
+          ><a href="en.html" class="lang" lang="en">English</a>
+        </div>
+      </nav>
+    </header>
+    <main id="main">
+      <div class="wrap">
+        <section class="hero" aria-labelledby="top-title">
+          <div>
+            <h1 id="top-title">一张张挑，<br /><em>留下喜欢的。</em></h1>
+            <p class="intro">
+              为苹果「照片」图库设计的筛选工具。保留喜欢的，收藏拿不准的，把准备删除的留到最后一起复核。
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="#download">获取 PhotoPick</a
+              ><a
+                class="btn"
+                href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/GUIDE.md"
+                >阅读使用指南</a
+              >
+            </div>
+            <p class="platform">
+              macOS 14+ &nbsp;·&nbsp; iOS 17+ &nbsp;·&nbsp; 个人免费使用
+            </p>
+          </div>
+          <figure class="hero-art">
+            <img
+              class="desktop"
+              src="images/mac-review.jpg"
+              alt="Mac 键盘筛选界面，当前照片两侧显示前后预览"
+              width="1344"
+              height="792"
+              style="height: auto"
+            /><img
+              class="phone"
+              src="images/iphone-review.jpg"
+              alt="iPhone 的全图筛选画面"
+              width="590"
+              height="1280"
+              style="height: auto"
+            />
+          </figure>
+        </section>
+        <div class="facts">
+          <article>
+            <h3>用惯的动作</h3>
+            <p>
+              Mac 按空格保留，按 D 标记。iPhone
+              左滑保留，上推标记，距离可按自己的手感调节。
+            </p>
+          </article>
+          <article>
+            <h3>始终有机会回头</h3>
+            <p>
+              当前相簿可撤销最近 20
+              步。待删除只是普通相簿，最终删除原件由你在苹果「照片」中确认。
+            </p>
+          </article>
+          <article>
+            <h3>从上次的位置继续</h3>
+            <p>
+              每个相簿单独记住本机进度。启用 iCloud
+              照片后，待删除和临时收藏跟随系统同步。
+            </p>
+          </article>
+        </div>
+        <section
+          id="review"
+          class="gallery"
+          data-gallery
+          aria-labelledby="review-title"
+        >
+          <div class="text">
+            <h2 id="review-title">从选起点，<br />到最后复核。</h2>
+            <div class="tabs" role="group" aria-label="切换界面截图">
+              <button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="true"
+                data-image="images/iphone-grid.jpg"
+                data-alt="iPhone 缩略图网格中的合成风景样片"
+                data-description="打开网格，从想整理的那一张开始。中途换相簿，再回来还能接着看。"
+              >
+                选起点</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-review.jpg"
+                data-alt="iPhone 单张筛选和临时收藏按钮"
+                data-description="左滑留下，上推标记。遇到想仔细比较的照片，点「临时收藏」，画面会停在当前张。"
+              >
+                挑照片</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-pending.jpg"
+                data-alt="在待删除相簿复核合成照片"
+                data-description="点托盘打开待删除相簿。改变主意时点「保留这张」，也可在网格中一次取消多张的标记。"
+              >
+                再复核</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-settings.jpg"
+                data-alt="上滑距离滑块和试滑区"
+                data-description="把上滑距离调到 8–72 点之间，在设置里直接试推。试滑区只显示反馈，实际图库不受影响。"
+              >
+                试手感
+              </button>
+            </div>
+            <p class="caption" data-caption aria-live="polite">
+              打开网格，从想整理的那一张开始。中途换相簿，再回来还能接着看。
+            </p>
+            <a
+              class="guide"
+              href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/GUIDE.md"
+              >查看全部手势与快捷键</a
+            >
+          </div>
+          <figure id="screen-example" class="display">
+            <img
+              data-screen
+              src="images/iphone-grid.jpg"
+              alt="iPhone 缩略图网格中的合成风景样片"
+              width="590"
+              height="1280"
+              style="height: auto"
+              loading="lazy"
+            />
+          </figure>
+        </section>
+      </div>
+      <section class="downloads" id="download" aria-labelledby="download-title">
+        <div class="wrap">
+          <h2 id="download-title">下载 PhotoPick</h2>
+          <p>0.9.4 · 下载需要私有仓库访问权限。</p>
+          <div class="grid">
+            <article>
+              <h3>Mac</h3>
+              <p>
+                Apple Silicon，macOS 14 或更新版本。打开磁盘映像，将 PhotoPick
+                拖入「应用程序」。发行包为临时签名，未经公证。
+              </p>
+              <div class="actions">
+                <a
+                  class="btn"
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-macOS-arm64.dmg"
+                  >下载 DMG</a
+                ><a
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-macOS-arm64.zip"
+                  >下载 ZIP</a
+                >
+              </div>
+            </article>
+            <article>
+              <h3>iPhone</h3>
+              <p>
+                iOS 17 或更新版本。在 Mac 上用 Xcode 和自己的 Apple
+                账户从源码安装。原生应用界面为简体中文。
+              </p>
+              <div class="actions">
+                <a
+                  class="btn"
+                  href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/INSTALL.md"
+                  >iPhone 安装指南</a
+                ><a
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-source.tar.gz"
+                  >下载源码</a
+                >
+              </div>
+            </article>
+          </div>
+          <div class="checks">
+            <a
+              href="https://github.com/chicogong/photo-pick/releases/tag/v0.9.4"
+              >发行说明及未签名 IPA</a
+            ><a
+              href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/SHA256SUMS"
+              >SHA256SUMS</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>PhotoPick</span>
+        <div class="footlinks">
+          <a href="https://github.com/chicogong/photo-pick">GitHub</a
+          ><a href="https://github.com/chicogong/photo-pick/blob/v0.9.4/LICENSE"
+            >GPL-3.0-only</a
+          ><a href="en.html">English</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -59,7 +59,12 @@ PHOTOPICK_BUNDLE_ID=com.example.myphotopick ./scripts/install-iphone.sh
 
 ## Mac
 
-[Release](https://github.com/chicogong/photo-pick/releases) 中的 Mac ZIP 适用于 Apple Silicon，系统要求 macOS 14 或更新版本。下载后用 `shasum -a 256 文件名` 对照 SHA256SUMS。该包使用临时签名，未经公证。也可以在 Xcode 选择 PhotoPickMac 和自己的团队构建。更换签名可能需要重新授权。双击时如果 macOS 提示无法验证开发者，请先核对下载来源和校验值。也可以在源码目录运行 `./scripts/local-mac.sh` 本机编译。[苹果的 Mac 应用安全说明](https://support.apple.com/zh-cn/102445)
+1. 从[最新私有 Release](https://github.com/chicogong/photo-pick/releases/latest) 下载 macOS-arm64.dmg 或 macOS-arm64.zip，以及同一版本的 SHA256SUMS。
+2. 在下载目录执行 `shasum -a 256 PhotoPick-*-macOS-arm64.dmg`（ZIP 使用对应文件名），与 SHA256SUMS 中同名文件的值逐字比对。下载全部发行文件时，可直接执行 `shasum -a 256 -c SHA256SUMS`。
+3. 在运行 macOS 14+ 的 Apple Silicon Mac 上打开 DMG，将 PhotoPick 拖到「应用程序」，然后推出磁盘映像。ZIP 解压后同样将 PhotoPick.app 移到「应用程序」。
+4. 首次启动时授予苹果「照片」完全访问权限。下载的 Mac 应用为临时签名开发版，未经公证。遇到 Gatekeeper 提示时先核对来源及校验值，也可用源码及 `./scripts/local-mac.sh` 在本机编译。[苹果的 Mac 应用安全说明](https://support.apple.com/zh-cn/102445)
+
+[第一次筛选与快捷键](GUIDE.md)
 
 ## 苹果文档
 

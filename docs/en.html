@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PhotoPick · Photo review for Mac and iPhone</title>
+    <meta
+      name="description"
+      content="A quiet place to review your Apple Photos library. Keep the favorites, bookmark the maybes, and give removal candidates a second look."
+    />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="images/site-icon.png" />
+    <link rel="alternate" hreflang="en" href="en.html" />
+    <link rel="alternate" hreflang="zh-CN" href="index.html" />
+    <link rel="stylesheet" href="site.css" />
+    <script src="site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <nav class="wrap" aria-label="Main navigation">
+        <a class="logo" href="en.html"
+          ><img
+            src="images/site-icon.png"
+            alt=""
+            width="33"
+            height="33"
+          />PhotoPick</a
+        >
+        <div class="links">
+          <a href="#review">How it works</a><a href="#download">Downloads</a
+          ><a href="index.html" class="lang" lang="zh-CN">简体中文</a>
+        </div>
+      </nav>
+    </header>
+    <main id="main">
+      <div class="wrap">
+        <section class="hero" aria-labelledby="top-title">
+          <div>
+            <h1 id="top-title">Pick. Keep.<br /><em>Move on.</em></h1>
+            <p class="intro">
+              A quiet place to review your Apple Photos library. Keep the
+              favorites, bookmark the maybes, and give removal candidates a
+              second look.
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="#download">Get PhotoPick</a
+              ><a
+                class="btn"
+                href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/GUIDE.en.md"
+                >Read the guide</a
+              >
+            </div>
+            <p class="platform">
+              macOS 14+ &nbsp;·&nbsp; iOS 17+ &nbsp;·&nbsp; Free for personal
+              use
+            </p>
+          </div>
+          <figure class="hero-art">
+            <img
+              class="desktop"
+              src="images/mac-review.jpg"
+              alt="Mac review with the current image and its adjacent previews"
+              width="1344"
+              height="792"
+              style="height: auto"
+            /><img
+              class="phone"
+              src="images/iphone-review.jpg"
+              alt="Single-photo review on iPhone"
+              width="590"
+              height="1280"
+              style="height: auto"
+            />
+          </figure>
+        </section>
+        <div class="facts">
+          <article>
+            <h3>Familiar controls</h3>
+            <p>
+              Press Space to keep or D to mark on Mac. On iPhone, swipe left to
+              keep or set how far to push up to mark.
+            </p>
+          </article>
+          <article>
+            <h3>Room to reconsider</h3>
+            <p>
+              Undo up to 20 decisions in the current album. Marking adds an
+              album reference. You confirm original deletion in Apple Photos.
+            </p>
+          </article>
+          <article>
+            <h3>Pick up where you left off</h3>
+            <p>
+              Resume each album on the same device. With iCloud Photos enabled,
+              your candidate and bookmark albums sync through Photos.
+            </p>
+          </article>
+        </div>
+        <section
+          id="review"
+          class="gallery"
+          data-gallery
+          aria-labelledby="review-title"
+        >
+          <div class="text">
+            <h2 id="review-title">From first pick<br />to final review.</h2>
+            <div class="tabs" role="group" aria-label="Choose a screenshot">
+              <button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="true"
+                data-image="images/iphone-grid.jpg"
+                data-alt="Synthetic landscapes in the iPhone thumbnail grid"
+                data-description="Open the grid and start at any thumbnail. Switch albums and return to the position you left."
+              >
+                Choose a start</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-review.jpg"
+                data-alt="Single-photo review with a temporary bookmark control"
+                data-description="Swipe left to keep, or push up to mark. Tap the temporary bookmark below a photo to set it aside and stay on the same shot."
+              >
+                Review</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-pending.jpg"
+                data-alt="Reviewing synthetic candidates in the pending album"
+                data-description="Open the tray for a second pass. Keep an individual shot or select several in the grid to clear their marks."
+              >
+                Reconsider</button
+              ><button
+                type="button"
+                aria-controls="screen-example"
+                aria-pressed="false"
+                data-image="images/iphone-settings.jpg"
+                data-alt="Marking-distance slider and practice area"
+                data-description="Set upward travel from 8 to 72 points and try it in Settings. The practice area gives feedback without writing to your library."
+              >
+                Adjust
+              </button>
+            </div>
+            <p class="caption" data-caption aria-live="polite">
+              Open the grid and start at any thumbnail. Switch albums and return
+              to the position you left.
+            </p>
+            <a
+              class="guide"
+              href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/GUIDE.en.md"
+              >All gestures and shortcuts</a
+            >
+          </div>
+          <figure id="screen-example" class="display">
+            <img
+              data-screen
+              src="images/iphone-grid.jpg"
+              alt="Synthetic landscapes in the iPhone thumbnail grid"
+              width="590"
+              height="1280"
+              style="height: auto"
+              loading="lazy"
+            />
+          </figure>
+        </section>
+      </div>
+      <section class="downloads" id="download" aria-labelledby="download-title">
+        <div class="wrap">
+          <h2 id="download-title">Download PhotoPick</h2>
+          <p>0.9.4 · Downloads require access to the private repository.</p>
+          <div class="grid">
+            <article>
+              <h3>Mac</h3>
+              <p>
+                Apple Silicon, macOS 14 or later. Open the disk image and drag
+                PhotoPick into Applications. The app has an ad-hoc signature and
+                is unnotarized.
+              </p>
+              <div class="actions">
+                <a
+                  class="btn"
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-macOS-arm64.dmg"
+                  >Download DMG</a
+                ><a
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-macOS-arm64.zip"
+                  >Download ZIP</a
+                >
+              </div>
+            </article>
+            <article>
+              <h3>iPhone</h3>
+              <p>
+                iOS 17 or later. Build and sign on a Mac with Xcode and your own
+                Apple Account. The native app interface uses Simplified Chinese.
+              </p>
+              <div class="actions">
+                <a
+                  class="btn"
+                  href="https://github.com/chicogong/photo-pick/blob/v0.9.4/docs/INSTALL.en.md"
+                  >iPhone setup guide</a
+                ><a
+                  href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/PhotoPick-0.9.4-source.tar.gz"
+                  >Download source</a
+                >
+              </div>
+            </article>
+          </div>
+          <div class="checks">
+            <a
+              href="https://github.com/chicogong/photo-pick/releases/tag/v0.9.4"
+              >Release notes and unsigned IPA</a
+            ><a
+              href="https://github.com/chicogong/photo-pick/releases/download/v0.9.4/SHA256SUMS"
+              >SHA256SUMS</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>PhotoPick</span>
+        <div class="footlinks">
+          <a href="https://github.com/chicogong/photo-pick">GitHub</a
+          ><a href="https://github.com/chicogong/photo-pick/blob/v0.9.4/LICENSE"
+            >GPL-3.0-only</a
+          ><a href="index.html">简体中文</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
