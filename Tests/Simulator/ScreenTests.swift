@@ -60,12 +60,36 @@ import XCTest
         capture("browser")
         let position = app.descendants(matching: .any).matching(identifier: "position").firstMatch
         let first = position.label
-        swipe(0, -15)
+        swipe(0, -4)
         count(0)
         XCTAssertEqual(position.label, first)
         let upStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.50))
-        // A short steady push remains armed after pausing; a brisk flick takes less travel.
-        for (dy, speed, pause) in [(-42.0, XCUIGestureVelocity.slow, 0.4), (-32.0, .fast, 0.0)] {
+        ready("review-settings").tap()
+        let distance = app.sliders["mark-distance"]
+        let value = app.staticTexts["mark-distance-value"]
+        expect(value, NSPredicate(format: "label == '16 点'"))
+        distance.adjust(toNormalizedSliderPosition: 1)
+        expect(value, NSPredicate(format: "label == '72 点'"))
+        let trial = app.descendants(matching: .any).matching(identifier: "mark-distance-trial").firstMatch
+        let sample = trial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        sample.press(forDuration: 0.05, thenDragTo: sample.withOffset(CGVector(dx: 0, dy: -22)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        expect(trial, NSPredicate(format: "value == '已取消'"))
+        ready("完成").tap()
+        upStart.press(forDuration: 0.05, thenDragTo: upStart.withOffset(CGVector(dx: 0, dy: -22)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        count(0)
+        ready("review-settings").tap()
+        distance.adjust(toNormalizedSliderPosition: 0)
+        expect(value, NSPredicate(format: "label == '8 点'"))
+        sample.press(forDuration: 0.05, thenDragTo: sample.withOffset(CGVector(dx: 0, dy: -12)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        expect(trial, NSPredicate(format: "value == '已触发'"))
+        ready("完成").tap()
+        count(0) // The practice area never writes an album.
+        app.terminate()
+        app.launch()
+        ready("review-settings").tap()
+        expect(value, NSPredicate(format: "label == '8 点'"))
+        ready("完成").tap()
+        for (dy, speed, pause) in [(-12.0, XCUIGestureVelocity.slow, 0.3), (-24.0, .fast, 0.0)] {
             _ = ready("mark")
             upStart.press(forDuration: 0.05, thenDragTo: upStart.withOffset(CGVector(dx: 0, dy: dy)),
                           withVelocity: speed, thenHoldForDuration: pause)

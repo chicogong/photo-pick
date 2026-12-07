@@ -71,14 +71,22 @@ public enum ReviewAction: Equatable {
 /// The arm state survives slowing down at release. Pulling back near the
 /// starting position or turning sideways gives the user a way to cancel.
 struct MarkPull {
+    static let range: ClosedRange<Double> = 8...72
+    static let defaultDistance: Double = 16
+    let distance: CGFloat
     private(set) var armed = false
 
+    init(distance: Double = Self.defaultDistance) {
+        let value = distance.isFinite ? distance : Self.defaultDistance
+        self.distance = CGFloat(min(Self.range.upperBound, max(Self.range.lowerBound, value)))
+    }
+
     mutating func update(up: CGFloat, across: CGFloat, upwardSpeed: CGFloat) {
-        guard up >= 18, up > abs(across) * 1.12 else {
+        guard up >= distance * 0.52, up > abs(across) * 1.12 else {
             armed = false
             return
         }
-        if up >= 34 || (up >= 24 && upwardSpeed >= 520) { armed = true }
+        if up >= distance || (up >= max(8, (distance * 0.7).rounded()) && upwardSpeed >= 520) { armed = true }
     }
 }
 

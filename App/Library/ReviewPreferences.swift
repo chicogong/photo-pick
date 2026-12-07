@@ -16,11 +16,14 @@ enum MarkPace: String, CaseIterable {
 @MainActor @Observable final class ReviewPreferences {
     private let defaults: UserDefaults
     var repeatEnabled: Bool { didSet { defaults.set(repeatEnabled, forKey: "review.repeat") } }
+    var markDistance: Double { didSet { defaults.set(markDistance, forKey: "review.markDistance") } }
     var pace: MarkPace { didSet { defaults.set(pace.rawValue, forKey: "review.pace") } }
     var protectFavorites: Bool { didSet { defaults.set(protectFavorites, forKey: "review.protectFavorites") } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let savedDistance = defaults.object(forKey: "review.markDistance") as? Double ?? MarkPull.defaultDistance
+        markDistance = Double(MarkPull(distance: savedDistance).distance)
         repeatEnabled = defaults.bool(forKey: "review.repeat")
         pace = defaults.string(forKey: "review.pace").flatMap(MarkPace.init) ?? .standard
         protectFavorites = defaults.object(forKey: "review.protectFavorites") as? Bool ?? true

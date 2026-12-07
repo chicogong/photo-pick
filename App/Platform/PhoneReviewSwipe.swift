@@ -62,7 +62,7 @@ private final class PreviewPage: UIImageView {
     private let scroll = PagingScroll()
     private let left = PreviewPage(), right = PreviewPage(), behind = PreviewPage()
     private let leaving = UIImageView(), hint = UILabel()
-    private lazy var vertical = UIPanGestureRecognizer(target: self, action: #selector(verticalPan))
+    private lazy var vertical = VerticalReviewDrag(target: self, action: #selector(verticalPan))
     private var token: UUID?, origin: UUID?, lock: UUID?, awaitingMark: UUID?
     private var startCanMark = false
     private var markPull = MarkPull()
@@ -119,7 +119,6 @@ private final class PreviewPage: UIImageView {
         hint.clipsToBounds = true
         hint.isHidden = true
         view.addSubview(hint)
-        vertical.maximumNumberOfTouches = 1
         vertical.delegate = self
         view.addGestureRecognizer(vertical)
     }
@@ -217,8 +216,7 @@ private final class PreviewPage: UIImageView {
     }
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        let v = vertical.velocity(in: view)
-        return canBegin && leaving.isHidden && !scroll.isDragging && !scroll.isDecelerating && abs(v.y) > abs(v.x) * 1.12
+        return canBegin && leaving.isHidden && !scroll.isDragging && !scroll.isDecelerating
     }
 
     private func begin() {
@@ -230,10 +228,10 @@ private final class PreviewPage: UIImageView {
         model.phoneTransition = id
     }
 
-    @objc private func verticalPan(_ pan: UIPanGestureRecognizer) {
-        let translation = pan.translation(in: view)
+    @objc private func verticalPan(_ pan: VerticalReviewDrag) {
+        let translation = pan.travel
         let dy = translation.y
-        let speed = pan.velocity(in: view).y
+        let speed = pan.velocityY
         switch pan.state {
         case .began:
             cancelInteraction()
@@ -258,7 +256,7 @@ private final class PreviewPage: UIImageView {
             else if !startCanMark { title = "等待预览" }
             else { title = markPull.armed ? "松手标记" : "上滑标记" }
             if hint.text != title { hint.text = title }
-            hint.isHidden = abs(dy) < 10
+            hint.isHidden = abs(dy) < min(10, markPull.distance * 0.6)
         case .ended:
             markPull.update(up: -dy, across: translation.x, upwardSpeed: -speed)
             let dx = abs(translation.x)
@@ -313,7 +311,7 @@ private final class PreviewPage: UIImageView {
     }
 
     func cancelInteraction() {
-        markPull = MarkPull()
+        markPull = MarkPull(distance: model.preferences.markDistance)
         signalled = false
         unlock()
         origin = nil

@@ -7,6 +7,9 @@ import SwiftUI
     var body: some View {
         @Bindable var preferences = model.preferences
         Form {
+            #if os(iOS)
+            MarkDistanceSection(preferences: preferences)
+            #endif
             Section {
                 Toggle("长按连续标记", isOn: $preferences.repeatEnabled)
                     .accessibilityIdentifier("repeat-enabled")

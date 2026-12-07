@@ -37,7 +37,7 @@ extension ReviewTests {
     }
 
     func testShortUpwardMarkCanPauseAndRetract() {
-        var pull = MarkPull()
+        var pull = MarkPull(distance: 34)
         pull.update(up: 23, across: 1, upwardSpeed: 1200)
         XCTAssertFalse(pull.armed)
         pull.update(up: 24, across: 2, upwardSpeed: 550)
@@ -52,6 +52,22 @@ extension ReviewTests {
         XCTAssertTrue(pull.armed)
         pull.update(up: 34, across: 39, upwardSpeed: 900)
         XCTAssertFalse(pull.armed)
+    }
+
+    func testConfigurableUpwardTravel() {
+        XCTAssertEqual(MarkPull().distance, 16)
+        XCTAssertEqual(MarkPull(distance: .nan).distance, 16)
+        XCTAssertEqual(MarkPull(distance: -1).distance, 8)
+        XCTAssertEqual(MarkPull(distance: 900).distance, 72)
+        for threshold in [8.0, 16, 28, 72] {
+            var pull = MarkPull(distance: threshold)
+            pull.update(up: threshold - 1, across: 0, upwardSpeed: 30)
+            XCTAssertFalse(pull.armed)
+            pull.update(up: threshold, across: 0, upwardSpeed: 0)
+            XCTAssertTrue(pull.armed)
+            pull.update(up: 2, across: 0, upwardSpeed: 0)
+            XCTAssertFalse(pull.armed)
+        }
     }
 
     func testBookmarkFollowsIdentityAndHandlesMissingAnchor() {
