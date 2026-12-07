@@ -97,6 +97,13 @@ import AppKit
             if app.isActive && window.isKeyWindow { break }
         }
         precondition(app.isActive && window.isKeyWindow, "Test window needs focus")
+        // Losing foreground focus is an intentional cancellation in the app.
+        // Distinguish an interrupted desktop run from an input regression.
+        let focusObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
+            object: window, queue: nil) { _ in
+            FileHandle.standardError.write(Data("Input probe interrupted: its test window lost focus.\n".utf8))
+            exit(75)
+        }
         key(.keyDown)
         key(.keyDown, repeat: true)
         key(.keyUp)
@@ -135,6 +142,7 @@ import AppKit
         key(.keyUp)
         precondition(model.marks == 5, "A new asset must invalidate the old press")
         key(.keyDown)
+        NotificationCenter.default.removeObserver(focusObserver)
         window.orderOut(nil)
         pump(0.8)
         precondition(model.marks == 5 && model.hold.id == nil, "Losing focus must cancel")
