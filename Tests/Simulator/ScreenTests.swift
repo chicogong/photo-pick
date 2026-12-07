@@ -30,6 +30,12 @@ import XCTest
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)))
     }
 
+    private func flick(_ dx: CGFloat, speed: XCUIGestureVelocity = .fast, hold: TimeInterval = 0) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.50))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)),
+                    withVelocity: speed, thenHoldForDuration: hold)
+    }
+
     private func capture(_ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
@@ -58,14 +64,16 @@ import XCTest
         count(0)
         XCTAssertEqual(position.label, first)
         XCTAssertFalse(app.buttons["preview-next"].exists)
-        swipe(-150, 0)
+        flick(-20, speed: .slow, hold: 0.4)
+        XCTAssertEqual(position.label, first)
+        flick(-45)
         expect(position, NSPredicate(format: "label BEGINSWITH '2 /'"))
         capture("neighbors")
         ready("asset-info").tap()
         _ = ready("完成")
         capture("details")
         ready("完成").tap()
-        swipe(150, 0)
+        flick(45)
         expect(position, NSPredicate(format: "label == %@", first))
         ready("save").tap()
         ready("创建临时收藏相簿").tap()

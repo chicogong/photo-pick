@@ -22,7 +22,7 @@ For an iPhone, sign in and pair the device in Xcode, then run `./scripts/install
 
 1. Grant full Photos access and explicitly create or bind the unique album `PhotoPick · 待删除` (pending removal). On a second device, wait for iCloud Photos to sync the album and select the existing one.
 2. Choose an album or folder in the sidebar, or start at any thumbnail. Each source has its own local resume position. The grid can jump directly to an item by number.
-3. Drag the photo to reveal its neighbor on iPhone. On Mac, previews sit beside the current item. Tap the info bar for dimensions, video duration and original resource size when available. Videos loop with sound. Marking a video is enabled once its first frame is visible.
+3. On iPhone, use a short flick or drag the photo to reveal the next native scrolling page. On Mac, previews sit beside the current item. Tap the info bar for dimensions, video duration and original resource size when available. Videos loop with sound. Marking a video is enabled once its first frame is visible.
 4. Open the tray to review candidates. Keep a single item or a selection to remove its mark. To delete originals, review and confirm the selection in the system Photos app.
 
 <p align="center">
