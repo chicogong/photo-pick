@@ -65,6 +65,9 @@ private final class PreviewPage: UIImageView {
     private lazy var vertical = UIPanGestureRecognizer(target: self, action: #selector(verticalPan))
     private var token: UUID?, origin: UUID?, lock: UUID?, awaitingMark: UUID?
     private var startCanMark = false
+    private var markPull = MarkPull()
+    private let thresholdFeedback = UISelectionFeedbackGenerator()
+    private var signalled = false
     private var reduced = false
     private var center = 0, pageCount = 1
     private var lastSize = CGSize.zero
@@ -228,11 +231,14 @@ private final class PreviewPage: UIImageView {
     }
 
     @objc private func verticalPan(_ pan: UIPanGestureRecognizer) {
-        let dy = pan.translation(in: view).y
+        let translation = pan.translation(in: view)
+        let dy = translation.y
+        let speed = pan.velocity(in: view).y
         switch pan.state {
         case .began:
             cancelInteraction()
             begin()
+            if startCanMark && !model.isPendingView { thresholdFeedback.prepare() }
             fallthrough
         case .changed:
             guard origin == token else { return }
@@ -240,18 +246,29 @@ private final class PreviewPage: UIImageView {
             let protected = !startCanMark || model.isPendingView
             let y = dy > 0 ? dy * 0.48 : dy * (protected ? 0.20 : 1)
             host.view.transform = reduced ? .identity : CGAffineTransform(translationX: 0, y: y)
-            hint.text = dy > 0 ? "缩略图" : (model.isPendingView ? "复核中" : (model.isProtected ? "收藏保护" : (startCanMark ? "待删除" : "等待预览")))
-            hint.isHidden = abs(dy) < 18
+            markPull.update(up: -dy, across: translation.x, upwardSpeed: -speed)
+            if markPull.armed && !protected && !signalled {
+                thresholdFeedback.selectionChanged()
+                signalled = true
+            }
+            let title: String
+            if dy > 0 { title = "缩略图" }
+            else if model.isPendingView { title = "复核中" }
+            else if model.isProtected { title = "收藏保护" }
+            else if !startCanMark { title = "等待预览" }
+            else { title = markPull.armed ? "松手标记" : "上滑标记" }
+            if hint.text != title { hint.text = title }
+            hint.isHidden = abs(dy) < 10
         case .ended:
-            let speed = pan.velocity(in: view).y
-            let dx = abs(pan.translation(in: view).x)
+            markPull.update(up: -dy, across: translation.x, upwardSpeed: -speed)
+            let dx = abs(translation.x)
             guard let origin, origin == model.media.generation, abs(dy) > dx * 1.12 else { rebound(); return }
             unlock()
             if dy >= 52 || (dy >= 23 && speed > 460) {
                 cancelInteraction()
                 model.openGrid()
             } else if startCanMark, !model.isPendingView, model.canChangeMembership,
-                      dy <= -78 || (dy <= -40 && speed < -700) {
+                      markPull.armed {
                 releaseY = host.view.transform.ty
                 leaving.image = model.media.image
                 awaitingMark = origin
@@ -296,6 +313,8 @@ private final class PreviewPage: UIImageView {
     }
 
     func cancelInteraction() {
+        markPull = MarkPull()
+        signalled = false
         unlock()
         origin = nil
         awaitingMark = nil

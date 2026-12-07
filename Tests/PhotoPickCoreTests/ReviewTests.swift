@@ -36,6 +36,24 @@ extension ReviewTests {
         XCTAssertEqual(ReviewAction.swipe(x: 5, y: 60), .grid)
     }
 
+    func testShortUpwardMarkCanPauseAndRetract() {
+        var pull = MarkPull()
+        pull.update(up: 23, across: 1, upwardSpeed: 1200)
+        XCTAssertFalse(pull.armed)
+        pull.update(up: 24, across: 2, upwardSpeed: 550)
+        XCTAssertTrue(pull.armed)
+        pull.update(up: 24, across: 2, upwardSpeed: 0)
+        XCTAssertTrue(pull.armed)
+        pull.update(up: 12, across: 0, upwardSpeed: -400)
+        XCTAssertFalse(pull.armed)
+        pull.update(up: 33, across: 0, upwardSpeed: 0)
+        XCTAssertFalse(pull.armed)
+        pull.update(up: 34, across: 0, upwardSpeed: 0)
+        XCTAssertTrue(pull.armed)
+        pull.update(up: 34, across: 39, upwardSpeed: 900)
+        XCTAssertFalse(pull.armed)
+    }
+
     func testBookmarkFollowsIdentityAndHandlesMissingAnchor() {
         let bookmark = Bookmark(id: "a", index: 20, completed: false)
         XCTAssertEqual(bookmark.start(resolved: 30, count: 40), 30)

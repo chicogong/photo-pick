@@ -68,6 +68,20 @@ public enum ReviewAction: Equatable {
     }
 }
 
+/// The arm state survives slowing down at release. Pulling back near the
+/// starting position or turning sideways gives the user a way to cancel.
+struct MarkPull {
+    private(set) var armed = false
+
+    mutating func update(up: CGFloat, across: CGFloat, upwardSpeed: CGFloat) {
+        guard up >= 18, up > abs(across) * 1.12 else {
+            armed = false
+            return
+        }
+        if up >= 34 || (up >= 24 && upwardSpeed >= 520) { armed = true }
+    }
+}
+
 /// A finished cursor resumes *after* its anchor, so later arrivals can still be reviewed.
 public struct Bookmark: Codable, Equatable {
     public let id: String

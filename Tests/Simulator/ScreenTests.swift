@@ -60,9 +60,20 @@ import XCTest
         capture("browser")
         let position = app.descendants(matching: .any).matching(identifier: "position").firstMatch
         let first = position.label
-        swipe(0, -30)
+        swipe(0, -15)
         count(0)
         XCTAssertEqual(position.label, first)
+        let upStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.50))
+        // A short steady push remains armed after pausing; a brisk flick takes less travel.
+        for (dy, speed, pause) in [(-42.0, XCUIGestureVelocity.slow, 0.4), (-32.0, .fast, 0.0)] {
+            _ = ready("mark")
+            upStart.press(forDuration: 0.05, thenDragTo: upStart.withOffset(CGVector(dx: 0, dy: dy)),
+                          withVelocity: speed, thenHoldForDuration: pause)
+            count(1)
+            ready("undo").tap()
+            count(0)
+            XCTAssertEqual(position.label, first)
+        }
         XCTAssertFalse(app.buttons["preview-next"].exists)
         flick(-20, speed: .slow, hold: 0.4)
         XCTAssertEqual(position.label, first)
