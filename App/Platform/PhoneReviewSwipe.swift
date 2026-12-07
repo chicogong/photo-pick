@@ -244,7 +244,7 @@ private final class PreviewPage: UIImageView {
             let protected = !startCanMark || model.isPendingView
             let y = dy > 0 ? dy * 0.48 : dy * (protected ? 0.20 : 1)
             host.view.transform = reduced ? .identity : CGAffineTransform(translationX: 0, y: y)
-            markPull.update(up: -dy, across: translation.x, upwardSpeed: -speed)
+            pan.updateMark(&markPull)
             if markPull.armed && !protected && !signalled {
                 thresholdFeedback.selectionChanged()
                 signalled = true
@@ -258,9 +258,9 @@ private final class PreviewPage: UIImageView {
             if hint.text != title { hint.text = title }
             hint.isHidden = abs(dy) < min(10, markPull.distance * 0.6)
         case .ended:
-            markPull.update(up: -dy, across: translation.x, upwardSpeed: -speed)
+            pan.updateMark(&markPull)
             let dx = abs(translation.x)
-            guard let origin, origin == model.media.generation, abs(dy) > dx * 1.12 else { rebound(); return }
+            guard let origin, origin == model.media.generation, MarkPull.isVertical(dy, across: dx) else { rebound(); return }
             unlock()
             if dy >= 52 || (dy >= 23 && speed > 460) {
                 cancelInteraction()

@@ -71,7 +71,7 @@ private struct MarkTrial: UIViewRepresentable {
                 feedback.prepare()
                 fallthrough
             case .changed, .ended:
-                pull.update(up: -drag.travel.y, across: drag.travel.x, upwardSpeed: -drag.velocityY)
+                drag.updateMark(&pull)
                 if pull.armed && !signalled { feedback.selectionChanged(); signalled = true }
                 if drag.state == .ended { prompt(pull.armed ? "已触发" : "已取消") }
                 else { prompt(pull.armed ? "松手标记" : "继续上推") }

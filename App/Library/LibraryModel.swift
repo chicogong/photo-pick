@@ -337,10 +337,12 @@ import Observation
         (asset.mediaType == .image || asset.mediaType == .video) && !isMarked(asset)
     }
 
+    private static let scanBatch = 48
+
     private func updateNeighbors(_ assets: PHFetchResult<PHAsset>, index: Int) {
         func neighbor(_ step: Int) -> PHAsset? {
             // A long run of skipped items must not stall the main thread on every turn.
-            for offset in 1...48 {
+            for offset in 1...Self.scanBatch {
                 let i = index + offset * step
                 guard i >= 0, i < assets.count else { break }
                 let item = assets.object(at: i)
@@ -356,8 +358,8 @@ import Observation
         scan?.cancel()
         scan = nil
         guard let assets else { return }
-        let lower = max(0, step == 1 ? start : start - 47)
-        let upper = min(total, step == 1 ? start + 48 : start + 1)
+        let lower = max(0, step == 1 ? start : start - (Self.scanBatch - 1))
+        let upper = min(total, step == 1 ? start + Self.scanBatch : start + 1)
         let next = ReviewCursor.next(count: max(0, upper - lower), startingAt: start - lower, step: step) { offset in
             eligible(assets.object(at: lower + offset))
         }
@@ -425,7 +427,12 @@ import Observation
         seek(start)
     }
 
-    func restart() { hold.cancel(); if canOperate { history.removeAll(); seek(0) } }
+    func restart() {
+        hold.cancel()
+        guard canOperate else { return }
+        history.removeAll()
+        seek(0)
+    }
 
     func perform(_ action: ReviewAction, token: UUID) {
         hold.cancel()

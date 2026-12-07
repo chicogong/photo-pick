@@ -58,6 +58,7 @@ enum ManagedAlbum: String {
 public enum ReviewAction: Equatable {
     case mark, keep, undo, previous, next, grid
 
+    /// Discrete swipe classifier for package clients. The interactive iPhone pager uses MarkPull.
     public static func swipe(x: Double, y: Double) -> ReviewAction? {
         if abs(y) > abs(x) * 1.3 {
             if y > 56 { return .grid }
@@ -65,28 +66,6 @@ public enum ReviewAction: Equatable {
         }
         if abs(x) > abs(y) * 1.3, abs(x) > 48 { return x < 0 ? .keep : .previous }
         return nil
-    }
-}
-
-/// The arm state survives slowing down at release. Pulling back near the
-/// starting position or turning sideways gives the user a way to cancel.
-struct MarkPull {
-    static let range: ClosedRange<Double> = 8...72
-    static let defaultDistance: Double = 16
-    let distance: CGFloat
-    private(set) var armed = false
-
-    init(distance: Double = Self.defaultDistance) {
-        let value = distance.isFinite ? distance : Self.defaultDistance
-        self.distance = CGFloat(min(Self.range.upperBound, max(Self.range.lowerBound, value)))
-    }
-
-    mutating func update(up: CGFloat, across: CGFloat, upwardSpeed: CGFloat) {
-        guard up >= distance * 0.52, up > abs(across) * 1.12 else {
-            armed = false
-            return
-        }
-        if up >= distance || (up >= max(8, (distance * 0.7).rounded()) && upwardSpeed >= 520) { armed = true }
     }
 }
 

@@ -10,6 +10,10 @@ import UIKit
     private(set) var travel = CGPoint.zero
     private(set) var velocityY: CGFloat = 0
 
+    func updateMark(_ pull: inout MarkPull) {
+        pull.update(up: -travel.y, across: travel.x, upwardSpeed: -velocityY)
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard first == nil, touches.count == 1, let touch = touches.first, let view else {
             state = state == .possible ? .failed : .cancelled
@@ -36,7 +40,7 @@ import UIKit
         if state == .possible {
             let x = abs(travel.x), y = abs(travel.y)
             if x >= 6 && x >= y { state = .failed }
-            else if y >= 5 && y > x * 1.12 { state = .began }
+            else if y >= 5 && MarkPull.isVertical(y, across: x) { state = .began }
         } else if state == .began || state == .changed { state = .changed }
     }
 
