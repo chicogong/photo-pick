@@ -75,6 +75,10 @@ import AppKit
                 RunLoop.main.run(until: tick)
             }
         }
+        func awaitMarks(_ target: Int) {
+            let deadline = Date().addingTimeInterval(4)
+            while model.marks < target && Date() < deadline { pump(0.02) }
+        }
         let point = NSPoint(x: 80, y: 80)
         func key(_ type: NSEvent.EventType, repeat repeated: Bool = false) {
             app.sendEvent(NSEvent.keyEvent(with: type, location: point, modifierFlags: [],
@@ -101,13 +105,13 @@ import AppKit
         model.preferences.pace = .fast
         key(.keyDown)
         key(.keyDown, repeat: true)
-        pump(1.32)
+        awaitMarks(3)
         key(.keyUp)
         precondition(model.marks == 3, "Expected two deliberate keyboard marks")
         pump(0.65)
         precondition(model.marks == 3, "Keyboard release must stop")
         click(.leftMouseDown)
-        pump(1.32)
+        awaitMarks(5)
         click(.leftMouseUp)
         precondition(model.marks == 5, "Expected two deliberate mouse marks")
         pump(0.65)

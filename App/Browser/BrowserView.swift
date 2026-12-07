@@ -8,6 +8,10 @@ import Photos
     @State private var shown = false
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
+    #if os(iOS)
+    @State private var pan: CGSize = .zero
+    @State private var panOrigin: CGSize = .zero
+    #endif
 
     var body: some View {
         let token = media.generation
@@ -18,14 +22,35 @@ import Photos
             } else if model.selected != nil {
                 header
                 stage(token)
-                if let asset = model.current { AssetInfoBar(asset: asset).id(PreviewKey(asset)) }
-                if model.isPendingView { pendingControls(token).id(token) }
-                else { controls(token) }
+                if let asset = model.current {
+                    #if os(iOS)
+                    HStack {
+                        AssetInfoBar(asset: asset).id(PreviewKey(asset))
+                        Spacer(minLength: 4)
+                        if !model.isPendingView { saveButton(token) }
+                    }.padding(.horizontal, 16)
+                    #else
+                    AssetInfoBar(asset: asset).id(PreviewKey(asset))
+                    #endif
+                }
+                Group {
+                    if model.isPendingView { pendingControls(token).id(token) }
+                    else { controls(token) }
+                }.modifier(ReviewGlassGroup())
+                #if os(iOS)
+                .allowsHitTesting(model.phoneTransition == nil)
+                #endif
             } else { ContentUnavailableView("选择相簿开始", systemImage: "photo.stack") }
         }
         .navigationTitle(model.selected?.title ?? "PhotoPick")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            media.releaseNeighbors()
+        }
+        .onChange(of: zoom) { _, value in
+            if value <= 1 { pan = .zero; panOrigin = .zero }
+        }
         #endif
         .onChange(of: token) { _, _ in zoom = 1; initialZoom = 1 }
         .onAppear { shown = true; syncVisibility() }
@@ -51,6 +76,15 @@ import Photos
             }.buttonStyle(.plain).disabled(!model.canOperate || model.total == 0)
                 .help("从缩略图选择起点").accessibilityIdentifier("grid")
             Text("\(model.position) / \(model.total)").monospacedDigit().fontWeight(.semibold).layoutPriority(1).minimumScaleFactor(0.72).accessibilityIdentifier("position")
+                #if os(iOS)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: model.perform(.next, token: media.generation)
+                    case .decrement: model.perform(.previous, token: media.generation)
+                    @unknown default: break
+                    }
+                }
+                #endif
             if model.position > 1 && !model.finished {
                 Button { model.restart() } label: {
                     Label("从头浏览", systemImage: "backward.end")
@@ -79,18 +113,9 @@ import Photos
             }
             .disabled(!model.canOperate)
             #endif
-            if !model.isPendingView {
-                let token = media.generation
-                Button { model.toggleTemporary(token: token) } label: {
-                    Image(systemName: model.isSaved ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(model.isSaved ? accent : Color.primary)
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
-                }
-                .id(token).buttonStyle(.plain).disabled(!model.canReview)
-                .accessibilityLabel(model.isSaved ? "移出临时收藏" : "加入临时收藏")
-                .accessibilityIdentifier("save")
-                .help(model.isSaved ? "移出临时收藏（T）" : "加入临时收藏（T）")
-            }
+            #if os(macOS)
+            if !model.isPendingView { saveButton(media.generation) }
+            #endif
             if !model.isPendingView {
                 Button { model.openPending() } label: {
                     Label(model.pendingCount.formatted(), systemImage: "tray").monospacedDigit()
@@ -115,6 +140,21 @@ import Photos
             } else { PhotosGuideButton() }
         }
         .font(.subheadline).lineLimit(1).padding(.horizontal, 16)
+    }
+
+    private func saveButton(_ token: UUID) -> some View {
+        Button { model.toggleTemporary(token: token) } label: {
+            Label(model.isSaved ? "已临时收藏" : "临时收藏", systemImage: model.isSaved ? "bookmark.fill" : "bookmark")
+                #if os(macOS)
+                .labelStyle(.iconOnly)
+                #endif
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(model.isSaved ? accent : Color.primary)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .id(token).buttonStyle(.plain).disabled(!model.canReview)
+        .accessibilityLabel(model.isSaved ? "移出临时收藏" : "加入临时收藏")
+        .accessibilityIdentifier("save").help(model.isSaved ? "移出临时收藏（T）" : "加入临时收藏（T）")
     }
 
     private func pageButton(_ action: ReviewAction, _ icon: String, _ title: String) -> some View {
@@ -155,6 +195,20 @@ import Photos
                     }
                 }.foregroundStyle(.white).environment(\.colorScheme, .dark)
             } else {
+                #if os(iOS)
+                GeometryReader { geometry in
+                    canvas(token).simultaneousGesture(DragGesture(minimumDistance: 2).onChanged { value in
+                        guard zoom > 1, let asset = model.current else { return }
+                        let size = geometry.size
+                        let fit = min(size.width / CGFloat(max(1, asset.pixelWidth)),
+                                      size.height / CGFloat(max(1, asset.pixelHeight)))
+                        let dx = max(0, (CGFloat(asset.pixelWidth) * fit * zoom - size.width) / 2)
+                        let dy = max(0, (CGFloat(asset.pixelHeight) * fit * zoom - size.height) / 2)
+                        pan = CGSize(width: min(dx, max(-dx, panOrigin.width + value.translation.width)),
+                                     height: min(dy, max(-dy, panOrigin.height + value.translation.height)))
+                    }.onEnded { _ in panOrigin = pan }, including: zoom > 1 ? .all : .none)
+                }
+                #else
                 GeometryReader { geometry in
                     let size = geometry.size
                     let previews = zoom == 1 && model.total > 1
@@ -179,6 +233,7 @@ import Photos
                     }
                     .frame(width: size.width, height: size.height)
                 }
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,6 +263,9 @@ import Photos
         ZStack {
             if let image = media.image {
                 Image(preview: image).resizable().scaledToFit().scaleEffect(zoom)
+                    #if os(iOS)
+                    .offset(pan)
+                    #endif
             }
             if let player = media.player {
                 let attempt = media.video.id
@@ -312,10 +370,10 @@ import Photos
             }
             Button { model.perform(.keep, token: token) } label: {
                 actionLabel("保留", hint: hints[2], icon: "checkmark")
-            }.id(token).buttonStyle(.borderedProminent).disabled(model.current == nil || model.busy).accessibilityIdentifier("keep")
+            }.id(token).reviewActionStyle(prominent: true).disabled(model.current == nil || model.busy).accessibilityIdentifier("keep")
                 .help("不加标记，继续下一张")
         }
-        .buttonStyle(.bordered)
+        .reviewActionStyle()
         .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 10).padding(.top, 2)
     }
 
@@ -335,13 +393,13 @@ import Photos
             Button { model.removeCurrent(token: token) } label: {
                 actionLabel("保留这张", hint: "取消待删除", icon: "arrow.uturn.backward")
             }
-            .buttonStyle(.borderedProminent).disabled(!model.canChangeMembership)
+            .reviewActionStyle(prominent: true).disabled(!model.canChangeMembership)
             .accessibilityIdentifier("mark").help("仅从待删除相簿移出当前项目，原件不变（K）")
             Button { model.perform(.next, token: token) } label: {
                 actionLabel("下一张", hint: "保留标记", icon: "arrow.right")
             }.disabled(model.current == nil).accessibilityIdentifier("keep").help("保留待删除标记，继续复核")
         }
-        .buttonStyle(.bordered).disabled(model.busy)
+        .reviewActionStyle().disabled(model.busy)
         .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 10)
     }
 

@@ -19,6 +19,9 @@ struct PreviewKey: Hashable {
     private var request: PHImageRequestID?
     private var ticket: UUID?
     private var final = false
+    private let manager: PHImageManager
+
+    init(manager: PHImageManager = .default()) { self.manager = manager }
 
     func load(_ asset: PHAsset, size: CGFloat = 256,
               received: ((PreviewKey, PlatformImage) -> Void)? = nil) {
@@ -31,7 +34,7 @@ struct PreviewKey: Hashable {
         options.isNetworkAccessAllowed = false
         options.resizeMode = .fast
         options.deliveryMode = .opportunistic
-        request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size, height: size),
+        request = manager.requestImage(for: asset, targetSize: CGSize(width: size, height: size),
             contentMode: .aspectFit, options: options) { [weak self] result, info in
             let remote = info?[PHImageResultIsInCloudKey] as? Bool == true
             let draft = info?[PHImageResultIsDegradedKey] as? Bool == true
@@ -48,9 +51,17 @@ struct PreviewKey: Hashable {
         }
     }
 
+    #if os(iOS)
+    func acceptPrefetch(_ result: UIImage, for identity: PreviewKey, final: Bool) {
+        guard key == identity else { return }
+        if final || image == nil { image = result }
+        if final { self.final = true; cloud = false }
+    }
+    #endif
+
     func cancel() {
         ticket = nil
-        if let request { PHImageManager.default().cancelImageRequest(request) }
+        if let request { manager.cancelImageRequest(request) }
         request = nil
         key = nil
         image = nil

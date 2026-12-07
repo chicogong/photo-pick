@@ -59,7 +59,20 @@ import Observation
     var isSaved: Bool { current.map { savedMembers?.contains($0) == true } ?? false }
     var isProtected: Bool { protectFavorites && (current?.isFavorite == true || isSaved) }
     var hasUndo: Bool { !history.isEmpty }
+    #if os(iOS)
+    var phoneTransition: UUID?
+    #endif
+    private(set) var undoArrival: UUID?
     var canOperate: Bool { authorized && pending != nil && !busy && error == nil && temporaryPrompt == nil }
+
+    // A settling page still shows the old pixels. Ignore actions without dimming the whole toolbar.
+    private var acceptsReviewInput: Bool {
+        #if os(iOS)
+        return phoneTransition == nil
+        #else
+        return true
+        #endif
+    }
     var canReview: Bool {
         canOperate && !showsGrid && media.visible && current.map { media.canReview($0) } == true
     }
@@ -181,7 +194,7 @@ import Observation
 
     func toggleTemporary(token: UUID) {
         hold.cancel()
-        guard token == media.generation, canReview, !isPendingView, let current else { return }
+        guard acceptsReviewInput, token == media.generation, canReview, !isPendingView, let current else { return }
         if temporary == nil { promptTemporary(token); return }
         change(current, adding: !isSaved, token: token, role: .temporary)
     }
@@ -416,7 +429,7 @@ import Observation
 
     func perform(_ action: ReviewAction, token: UUID) {
         hold.cancel()
-        guard canOperate, !showsGrid, media.visible, token == media.generation else { return }
+        guard acceptsReviewInput, canOperate, !showsGrid, media.visible, token == media.generation else { return }
         switch action {
         case .grid: openGrid()
         case .mark:
@@ -438,7 +451,7 @@ import Observation
             } else {
                 history.removeLast()
                 let i = assets?.index(of: last.asset) ?? NSNotFound
-                if i != NSNotFound { seek(i) }
+                if i != NSNotFound { seek(i); undoArrival = media.generation }
             }
         }
     }
@@ -448,33 +461,36 @@ import Observation
         history.append(Decision(asset: asset, addedTo: album))
     }
 
-    func mark(token: UUID, holdID: UUID? = nil) -> Bool {
-        guard token == media.generation, !isPendingView, canChangeMembership, let current else { return false }
+    func mark(token: UUID, holdID: UUID? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
+        guard acceptsReviewInput, token == media.generation, !isPendingView, canChangeMembership, let current else { return false }
         gate.loaded(current.localIdentifier)
         guard let id = gate.begin() else { return false }
-        change(current, adding: true, token: token, gateID: id, holdID: holdID)
+        change(current, adding: true, token: token, gateID: id, holdID: holdID, completion: completion)
         return true
     }
 
     func removeCurrent(token: UUID) {
         hold.cancel()
-        guard token == media.generation, isPendingView, canChangeMembership, let current else { return }
+        guard acceptsReviewInput, token == media.generation, isPendingView, canChangeMembership, let current else { return }
         change(current, adding: false, token: token)
     }
 
     private func change(_ asset: PHAsset, adding: Bool, token: UUID, gateID: String? = nil,
-                        role: ManagedAlbum = .pending, undoing: Bool = false, holdID: UUID? = nil) {
+                        role: ManagedAlbum = .pending, undoing: Bool = false, holdID: UUID? = nil,
+                        completion: ((Bool) -> Void)? = nil) {
         guard let albumID = (role == .pending ? pending : temporary)?.localIdentifier else { return }
         // Lock synchronously, before yielding to PhotoKit or another key event.
         busy = true
         scan?.cancel()
         scan = nil
         Task {
+            var verifiedTurn: UUID?
             var nextForHold: UUID?
             defer {
                 busy = false
                 if let gateID { gate.finish(gateID) }
                 if needsRefresh { needsRefresh = false; reconcile() }
+                completion?(verifiedTurn == media.generation)
                 if let holdID { hold.afterWrite(id: holdID, next: nextForHold, on: self) }
             }
             guard media.visible, token == media.generation else { return }
@@ -522,6 +538,8 @@ import Observation
                     let anchor = currentIndex(of: fresh, in: assets)
                     if anchor != NSNotFound {
                         seek(anchor + (adding ? 1 : 0))
+                        if adding, media.generation != token { verifiedTurn = media.generation }
+                        if undoing { undoArrival = media.generation }
                         if adding, current != nil, media.generation != token { nextForHold = media.generation }
                     }
                 }

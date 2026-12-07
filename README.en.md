@@ -22,7 +22,7 @@ For an iPhone, sign in and pair the device in Xcode, then run `./scripts/install
 
 1. Grant full Photos access and explicitly create or bind the unique album `PhotoPick · 待删除` (pending removal). On a second device, wait for iCloud Photos to sync the album and select the existing one.
 2. Choose an album or folder in the sidebar, or start at any thumbnail. Each source has its own local resume position. The grid can jump directly to an item by number.
-3. Review the current item with its neighbors on either side. Tap the info bar for dimensions, video duration and original resource size when available. Videos loop with sound. Marking a video is enabled once its first frame is visible.
+3. Drag the photo to reveal its neighbor on iPhone. On Mac, previews sit beside the current item. Tap the info bar for dimensions, video duration and original resource size when available. Videos loop with sound. Marking a video is enabled once its first frame is visible.
 4. Open the tray to review candidates. Keep a single item or a selection to remove its mark. To delete originals, review and confirm the selection in the system Photos app.
 
 <p align="center">
@@ -39,14 +39,16 @@ The Mac demo window and the isolated iPhone simulator use landscapes generated b
 |---|---|---|
 | Mark and advance | Click the main image, D, or tap Fn | Swipe up |
 | Keep and advance | Space | Swipe left |
-| Previous / next | Arrows, wheel or horizontal swipe. Right-click advances | Swipe right for previous, or tap a side preview |
+| Previous / next | Arrows, wheel or horizontal swipe. Right-click advances | Swipe right for previous, or left to keep and advance |
 | Return to grid | Two-finger swipe down or grid button | **Swipe down** or tap the grid button |
 | Undo last mark or keep | ⌘Z or Undo | **Tap Undo (撤销)** |
-| Toggle temporary bookmark | T or bookmark button | Bookmark button |
+| Toggle temporary bookmark | T or bookmark button | Temporary bookmark (临时收藏) below the photo |
 | Unmark during pending review | K or Keep this item | Keep this item (保留这张) |
 | Play / pause, mute | P, M or playback buttons | Playback buttons |
 
 Bind `PhotoPick · 临时收藏` on first use to enable temporary bookmarks. With protection enabled, system favorites and locally bound bookmarks are protected from marking. Undo reverses up to 20 marks and keeps, one at a time. The button shows the remaining count. Paging or opening the grid retains history. Switching sources, explicitly restarting, or quitting clears it. Fn behavior depends on your keyboard settings.
+
+iPhone uses native Liquid Glass review controls on iOS 26 or later with a supported SDK. Reduce Transparency uses standard buttons and Reduce Motion simplifies paging. Pinch to zoom and drag the enlarged photo to pan.
 
 ## Hold to mark and revisit an album
 
@@ -56,7 +58,7 @@ Open Settings with **⌘,** on Mac or the gear on iPhone. Turn on **长按连续
 
 ## Library access and performance
 
-- Review starts with a version-matched local preview. Rapid navigation cancels pending detail upgrades. The displayed photo can request cloud data if its local read does not produce a final image. The grid loads local thumbnails for visible rows.
+- Review starts with a version-matched local preview. Rapid navigation cancels pending detail upgrades. The displayed photo can request cloud data if its local read does not produce a final image. Once the current media is ready, iPhone can request one adjacent display preview on unmetered, unconstrained Wi-Fi. A video neighbor requests only a still. The grid loads local thumbnails for visible rows.
 - Screening writes change references in the two bound albums. PhotoPick verifies the asset, permissions, collection identity and membership before writing and verifies the result before advancing. Original removal is a separate decision in Apple Photos.
 - PhotoKit supplies the album hierarchy and supported smart categories. Live Photos display a still frame. Original resource sizes require an OS 27+ build and runtime, and complete size metadata from Photos.
 - The repository includes [benchmarks and test coverage](docs/ACCEPTANCE.md) and [architecture notes](docs/ARCHITECTURE.md) in Chinese.

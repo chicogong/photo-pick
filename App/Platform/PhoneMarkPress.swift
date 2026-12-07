@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor struct PhoneMarkPress: UIViewRepresentable {
     let model: LibraryModel
     let token: UUID
+    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     func makeUIView(context: Context) -> Surface {
         let button = Surface(type: .system)
@@ -22,6 +23,9 @@ import SwiftUI
         button.token = token
         let ready = model.canChangeMembership
         var style = UIButton.Configuration.gray()
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), !opaque { style = .glass() }
+        #endif
         style.title = "待删除"
         style.subtitle = model.isProtected ? "收藏保护" : "按住连续标记"
         style.image = UIImage(systemName: "tray.and.arrow.down")

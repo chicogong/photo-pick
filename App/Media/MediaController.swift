@@ -28,8 +28,30 @@ typealias PlatformImage = UIImage
 
     private let cache: PHCachingImageManager
 
+    #if os(iOS)
+    private let lookAhead: PhoneLookAhead
+    @ObservationIgnored private var candidate: PHAsset?
+    @ObservationIgnored private var forward = true
+
+    private func scheduleLookAhead() {
+        guard visible, ready else { lookAhead.clear(); return }
+        lookAhead.select(candidate, preview: forward ? next : previous)
+    }
+
+    func releaseNeighbors() {
+        lookAhead.clear()
+        candidate = nil
+        for key in previews.keys where key != displayed { previews.removeValue(forKey: key)?.cancel() }
+        previous = nil
+        next = nil
+    }
+    #endif
+
     init(cache: PHCachingImageManager = PHCachingImageManager()) {
         self.cache = cache
+        #if os(iOS)
+        lookAhead = PhoneLookAhead(manager: cache)
+        #endif
     }
     private let target = CGSize(width: 1600, height: 1600)
     private let options: PHImageRequestOptions = {
@@ -81,6 +103,10 @@ typealias PlatformImage = UIImage
         let right = after.flatMap { previews[PreviewKey($0)] }
         if previous !== left { previous = left }
         if next !== right { next = right }
+        #if os(iOS)
+        candidate = forward ? after : before
+        scheduleLookAhead()
+        #endif
     }
 
     @ObservationIgnored private var audioActive = false
@@ -97,6 +123,10 @@ typealias PlatformImage = UIImage
     }
 
     private func stop() {
+        #if os(iOS)
+        lookAhead.clear()
+        candidate = nil
+        #endif
         detailTask?.cancel()
         detailTask = nil
         cloudFallback?.cancel()
@@ -134,6 +164,9 @@ typealias PlatformImage = UIImage
 
     func setVisible(_ visible: Bool) {
         self.visible = visible
+        #if os(iOS)
+        scheduleLookAhead()
+        #endif
         if visible, let waitingPhoto { scheduleCloudFallback(waitingPhoto, token: generation) }
         if visible, waitingToRetry, let videoAsset {
             waitingToRetry = false
@@ -181,8 +214,11 @@ typealias PlatformImage = UIImage
     }
 
     func load(_ asset: PHAsset, from tile: ThumbnailPreview? = nil) {
-        stop()
         let key = PreviewKey(asset)
+        #if os(iOS)
+        forward = previous?.key != key
+        #endif
+        stop()
         displayed = key
         if tile?.key == key { image = tile?.image }
         if image == nil { image = previews[key]?.image }
@@ -234,7 +270,13 @@ typealias PlatformImage = UIImage
                         if !network, let cloud = self.networkPhotoRequest { self.cache.cancelImageRequest(cloud) }
                         self.networkPhotoRequest = nil
                         self.waitingPhoto = nil
-                        if asset.mediaType == .image { self.ready = true; self.failure = nil }
+                        if asset.mediaType == .image {
+                            self.ready = true
+                            self.failure = nil
+                            #if os(iOS)
+                            self.scheduleLookAhead()
+                            #endif
+                        }
                         return
                     }
                 }
@@ -321,6 +363,9 @@ typealias PlatformImage = UIImage
         guard video.id == attempt, !failed, player != nil else { return }
         timer?.cancel()
         ready = true
+        #if os(iOS)
+        scheduleLookAhead()
+        #endif
         slow = false
     }
 
