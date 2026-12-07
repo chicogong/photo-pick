@@ -53,7 +53,14 @@ import XCTest
             format: "label IN %@", ["Allow Full Access", "Allow Access to All Photos", "允许完全访问"]
         )).firstMatch
         XCTAssertTrue(fullAccess.waitForExistence(timeout: 15), springboard.alerts.debugDescription)
-        fullAccess.tap()
+        expect(fullAccess, NSPredicate(format: "hittable == true"))
+        fullAccess.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // A newly booted simulator can still be presenting the sheet on its
+        // first tap. Retry only while the actual Full Access control is present.
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: fullAccess)
+        if XCTWaiter.wait(for: [dismissed], timeout: 3) == .timedOut, fullAccess.exists, fullAccess.isHittable {
+            fullAccess.tap()
+        }
         ready("创建待删除相簿").tap()
         _ = ready("mark")
         count(0)
@@ -252,13 +259,18 @@ import XCTest
         XCTAssertEqual(position.label, first)
 
         // Pending is an ordinary source with its own cursor, even after relaunch.
+        // Use the generated landscapes for distributable pending-review screenshots.
+        ready("grid").tap()
+        ready("定位").tap()
+        ready("末尾").tap()
+        ready("tile-181").tap()
         ready("mark").tap()
         count(1)
         ready("mark").tap()
         count(2)
         ready("grid").tap()
-        XCTAssertTrue(app.buttons["tile-0"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tile-0"].isEnabled)
+        XCTAssertTrue(app.buttons["tile-181"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tile-181"].isEnabled)
         ready("close-grid").tap()
         for expected in 3...5 {
             ready("mark").tap()
@@ -283,7 +295,7 @@ import XCTest
         expect(app.staticTexts["共 3 项"], NSPredicate(format: "exists == true"))
         ready("tile-2").tap()
         expect(position, NSPredicate(format: "label == '3 / 3'"))
-        capture("review")
+        capture("showcase-pending")
         ready("mark").tap() // 保留这张
         expect(position, NSPredicate(format: "label == '2 / 2'"))
         swipe(150, 0)
