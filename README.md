@@ -23,7 +23,7 @@
 | 检查真机构建或自行签名 | **iOS-unsigned.ipa** | 此构建需要有效的开发签名 |
 | 核对下载 | **SHA256SUMS** | 在下载目录比对 SHA-256；源码包内含 GPL 第 3 版全文 |
 
-下载私有 Release 需要仓库访问权限。中文是当前应用界面语言。[下载最新发行包](https://github.com/chicogong/photo-pick/releases/latest) · [安装、配对与续签](docs/INSTALL.md)
+中文是当前应用界面语言。[下载最新发行包](https://github.com/chicogong/photo-pick/releases/latest) · [安装、配对与续签](docs/INSTALL.md)
 
 ## 三步开始
 

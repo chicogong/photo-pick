@@ -42,7 +42,7 @@ Alternatively, run `xcodegen generate`, open PhotoPick.xcodeproj and choose the 
 
 ## Mac
 
-1. Get the macOS-arm64.dmg or macOS-arm64.zip and SHA256SUMS from the [latest private release](https://github.com/chicogong/photo-pick/releases/latest).
+1. Get the macOS-arm64.dmg or macOS-arm64.zip and SHA256SUMS from the [latest release](https://github.com/chicogong/photo-pick/releases/latest).
 2. In the download directory, run `shasum -a 256 PhotoPick-*-macOS-arm64.dmg` (use the corresponding filename for the ZIP). Compare the value with the line for that file in SHA256SUMS. If you downloaded all artifacts, run `shasum -a 256 -c SHA256SUMS`.
 3. On an Apple Silicon Mac with macOS 14 or later, open the DMG, drag PhotoPick into Applications and eject the disk image. For the ZIP, extract PhotoPick.app and move it into Applications.
 4. Launch the app and grant full Photos access. The downloaded app has an ad-hoc signature and is unnotarized. If Gatekeeper intervenes, verify the source and checksum. You can also build locally with `./scripts/local-mac.sh`. [Apple’s guide to opening Mac apps](https://support.apple.com/en-us/102445)
@@ -51,4 +51,4 @@ Alternatively, run `xcodegen generate`, open PhotoPick.xcodeproj and choose the 
 
 ## Share a release
 
-Repository access is required to download this private release directly. Provide recipients with the app archive, corresponding source archive, license and SHA256SUMS. Personal signing profiles stay on the signing Mac. [GPL-3.0-only](../LICENSE)
+Provide recipients with the app archive, corresponding source archive, license and SHA256SUMS. Personal signing profiles stay on the signing Mac. [GPL-3.0-only](../LICENSE)

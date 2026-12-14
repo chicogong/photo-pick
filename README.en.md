@@ -23,7 +23,7 @@ Work through a burst or a shoot one photo at a time. Keep the shots you like, bo
 | Inspect or sign the device build | **iOS-unsigned.ipa** | A valid development signature is required |
 | Verify your download | **SHA256SUMS** | Compare the SHA-256 digest. The source archive includes the full GPL version 3 license |
 
-Private GitHub downloads require repository access. The app interface currently uses Simplified Chinese. [Download the latest release](https://github.com/chicogong/photo-pick/releases/latest) · [Installation, pairing and renewal](docs/INSTALL.en.md)
+The app interface currently uses Simplified Chinese. [Download the latest release](https://github.com/chicogong/photo-pick/releases/latest) · [Installation, pairing and renewal](docs/INSTALL.en.md)
 
 ## First review
 

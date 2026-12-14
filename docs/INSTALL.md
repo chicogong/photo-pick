@@ -59,7 +59,7 @@ PHOTOPICK_BUNDLE_ID=com.example.myphotopick ./scripts/install-iphone.sh
 
 ## Mac
 
-1. 从[最新私有 Release](https://github.com/chicogong/photo-pick/releases/latest) 下载 macOS-arm64.dmg 或 macOS-arm64.zip，以及同一版本的 SHA256SUMS。
+1. 从[最新 Release](https://github.com/chicogong/photo-pick/releases/latest) 下载 macOS-arm64.dmg 或 macOS-arm64.zip，以及同一版本的 SHA256SUMS。
 2. 在下载目录执行 `shasum -a 256 PhotoPick-*-macOS-arm64.dmg`（ZIP 使用对应文件名），与 SHA256SUMS 中同名文件的值逐字比对。下载全部发行文件时，可直接执行 `shasum -a 256 -c SHA256SUMS`。
 3. 在运行 macOS 14+ 的 Apple Silicon Mac 上打开 DMG，将 PhotoPick 拖到「应用程序」，然后推出磁盘映像。ZIP 解压后同样将 PhotoPick.app 移到「应用程序」。
 4. 首次启动时授予苹果「照片」完全访问权限。下载的 Mac 应用为临时签名开发版，未经公证。遇到 Gatekeeper 提示时先核对来源及校验值，也可用源码及 `./scripts/local-mac.sh` 在本机编译。[苹果的 Mac 应用安全说明](https://support.apple.com/zh-cn/102445)
@@ -72,4 +72,4 @@ PHOTOPICK_BUNDLE_ID=com.example.myphotopick ./scripts/install-iphone.sh
 
 ## 转交这一版本
 
-Release 中的 source.tar.gz 是与安装包对应的源码快照。可将安装包、源码包和 SHA256SUMS 一起交给使用者。源码和应用内均附有 GNU GPL 第 3 版许可。仓库当前保持私有，访问 Release 页面需要相应权限。
+Release 中的 source.tar.gz 是与安装包对应的源码快照。可将安装包、源码包和 SHA256SUMS 一起交给使用者。源码和应用内均附有 GNU GPL 第 3 版许可。
